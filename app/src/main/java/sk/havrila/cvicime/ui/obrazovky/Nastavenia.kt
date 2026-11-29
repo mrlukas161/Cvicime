@@ -272,6 +272,7 @@ fun NastaveniaObrazovka(
     var vibracie by remember { mutableStateOf(model.prefs.vibracieZapnute) }
     var obrazovka by remember { mutableStateOf(model.prefs.obrazovkaStaleZapnuta) }
     var hlasPopis by remember { mutableStateOf(model.prefs.hlasPopis) }
+    var moje by remember { mutableStateOf(Obmedzenie.zCsv(model.prefs.mojeObmedzenia)) }
     var povely by remember { mutableStateOf(model.prefs.hlasovePovely) }
     val ziadostOMikrofon = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -362,6 +363,20 @@ fun NastaveniaObrazovka(
                     stavTestu = "Hotovo — test ťa čaká na obrazovke Dnes."
                 },
             )
+            // Moje obmedzenia - to isté, čo majú ďalší dospelí (napr. šetriť rameno po zranení).
+            Obmedzenie.entries.forEach { o ->
+                Oddelovac()
+                RiadokPrepinaca(
+                    ikona = Icons.Outlined.Flag,
+                    farba = farbaTrening,
+                    titul = "Moje obmedzenie: ${o.nazov}",
+                    popis = o.popis,
+                    hodnota = o in moje,
+                ) { zap ->
+                    moje = if (zap) moje + o else moje - o
+                    model.prefs.mojeObmedzenia = moje.joinToString(",") { it.kluc }
+                }
+            }
         }
 
         // ------------------------------------------------------------ prehrávač

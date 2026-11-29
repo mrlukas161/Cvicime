@@ -89,6 +89,18 @@ class PravidlaTest {
     }
 
     @Test
+    fun `tesne nesplnene sa zopakuje`() {
+        val posledne = listOf(seriaPlan(10, 10, 1), seriaPlan(10, 9, 0))
+        assertEquals(10, Pravidla.dalsiCiel(cvik, posledne, zaklad = 10))
+    }
+
+    @Test
+    fun `bez zadanej rezervy sa nepostupuje`() {
+        val serie = listOf(seria(12, null), seria(12, null), seria(13, null))
+        assertFalse(Pravidla.maPostupitVyssie(serie, cvik))
+    }
+
+    @Test
     fun `dalsi ciel ostava v pasme cviku`() {
         assertEquals(12, Pravidla.dalsiCiel(cvik, listOf(seriaPlan(12, 14, 3)), zaklad = 10))
         assertEquals(8, Pravidla.dalsiCiel(cvik, listOf(seriaPlan(8, 3, 0)), zaklad = 10))

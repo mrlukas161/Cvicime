@@ -34,6 +34,8 @@ data class VstupGeneratora(
     val nastavenie: NastavenieTreningu = NastavenieTreningu(),
     /** cvikId -> série z posledného tréningu, kde ho cvičiaci robil (dvojitá progresia) */
     val poslednyVykon: Map<String, List<SeriaEntity>> = emptyMap(),
+    /** rebríky silového bloku z posledných dvoch tréningov - aby sa cviky striedali */
+    val nedavneRebriky: Set<String> = emptySet(),
 )
 
 data class PlanPolozka(
@@ -103,13 +105,16 @@ object Generator {
         val rozpocet = rozdelCas(v.dostupneMinuty)
         val styl = v.nastavenie.styl
 
-        val rozohriatie = zostavRozohriatie(v, rozpocet.rozohriatieMin)
         val mobilita = zostavMobilitu(v, rozpocet.mobilitaMin)
-        if (styl == StylTreningu.KRUH) return zostavKruhovy(v, rozpocet, rozohriatie, mobilita, zdovodnenie)
+        if (styl == StylTreningu.KRUH) {
+            return zostavKruhovy(v, rozpocet, zostavRozohriatie(v, rozpocet.rozohriatieMin, emptySet()), mobilita, zdovodnenie)
+        }
 
         val skill = zostavSkill(v, rozpocet.skillMin, zdovodnenie)
         var sila = zostavSilu(v, rozpocet.silaMin, zdovodnenie)
         if (styl == StylTreningu.PARY) sila = sparuj(sila, zdovodnenie)
+        // Rozcvička až podľa toho, čo príde: stojka a L-sit potrebujú pripravené zápästia (revízia 0.11).
+        val rozohriatie = zostavRozohriatie(v, rozpocet.rozohriatieMin, (skill + sila).map { it.rebrikId }.toSet())
         val kondicia = if (rozpocet.kondiciaMin >= 4 && !v.deload) {
             zostavKondiciu(v, rozpocet.kondiciaMin)
         } else {
@@ -298,7 +303,11 @@ object Generator {
      * Série, pauzy, páry a kolá sa preberajú - rozdiel je len v cviku a dávke.
      */
     fun zladPartnera(hlavny: PlanTreningu, v: VstupGeneratora): PlanPartnera {
-        val vlastnySkill = zostavSkill(v, 8, mutableListOf())
+        // Panvové dno patrí na koniec tréningu (unavené dno pred drepmi je zlý nápad) - do miest
+        // mobility, nie zručnosti. Ostatné zručnosti ostávajú na začiatku (revízia 0.11).
+        val celySkill = zostavSkill(v, 8, mutableListOf())
+        val panvove = celySkill.filter { it.rebrikId == "panvove-dno" }
+        val vlastnySkill = celySkill - panvove.toSet()
         val bloky = hlavny.bloky.associate { b ->
             // Bez opakovania v rámci bloku; v inom bloku sa rebrík smie zopakovať (ako u hlavného).
             val pouzite = mutableSetOf<String>()
@@ -313,12 +322,13 @@ object Generator {
                 }
             }
         }.toMutableMap()
-        // Bez tvojej zručnosti by jeho zručnosť (panvové dno!) vypadla - dostane miesta mobility.
-        if (hlavny.bloky.none { it.blok == Blok.SKILL } && vlastnySkill.isNotEmpty()) {
+        // Na miesta mobility: panvové dno vždy; ostatné zručnosti len keď ty dnes zručnosť nemáš.
+        val naKoniec = panvove + if (hlavny.bloky.none { it.blok == Blok.SKILL }) vlastnySkill else emptyList()
+        if (naKoniec.isNotEmpty()) {
             val mobilita = hlavny.bloky.firstOrNull { it.blok == Blok.MOBILITA }
             if (mobilita != null) {
                 bloky[Blok.MOBILITA] = mobilita.polozky.mapIndexed { i, p ->
-                    vlastnySkill.getOrNull(i)?.let { zarovnaj(v, Blok.MOBILITA, it.cvik, it.rebrikId, it.rebrikNazov, p) }
+                    naKoniec.getOrNull(i)?.let { zarovnaj(v, Blok.MOBILITA, it.cvik, it.rebrikId, it.rebrikNazov, p) }
                         ?: bloky[Blok.MOBILITA]?.getOrNull(i)
                 }
             }
@@ -340,6 +350,11 @@ object Generator {
             return zasobnikCvikov(v, skupina)
                 .filter { it.second.id != p.cvik.id }
                 .maxByOrNull { (r, c) -> (if (r.id == rebrik.id) 10 else 0) + prekrytie(c, p.cvik) }
+        }
+        // Pri šetrení brucha má šetrný stred prednosť pred „povoleným" nižším stupňom hollow či dosky.
+        if (skupina == Skupina.STRED && "tlak_brucho" in v.vylucitZnacky) {
+            v.rebriky.firstOrNull { it.id == "stred-setrne" && it.id !in pouzite }
+                ?.let { r -> aktualnyCvik(v, r)?.let { return r to it } }
         }
         if (rebrik.id !in pouzite && jeRebrikPreNeho(v, rebrik)) {
             aktualnyCvik(v, rebrik)?.let { return rebrik to it }
@@ -448,7 +463,20 @@ object Generator {
         LEN_PRI_OBMEDZENI[rebrik.id]?.let { it in v.vylucitZnacky } ?: true
 
     /** Rebríky, ktoré do kruhu nepatria: technika alebo úchop sa v únave kazí (vis, predlaktia, kliky do stojky). */
-    private val MIMO_KRUHU = setOf("vis", "predlaktia", "kliky-do-stojky", "panvove-dno")
+    private val MIMO_KRUHU = setOf("vis", "predlaktia", "kliky-do-stojky", "panvove-dno", "poskoky")
+
+    /**
+     * Cvik o [o] stupňov ľahší než aktuálny - kruh a kondícia idú v únave, technika nesmie padnúť.
+     * Ťažké stupne (horný cieľ do 8 opakovaní) sa do kruhu nedávajú vôbec.
+     */
+    private fun lahsiCvik(v: VstupGeneratora, rebrik: RebrikEntity, o: Int = 2): CvikEntity? {
+        val aktualny = aktualnyCvik(v, rebrik) ?: return null
+        return v.cvikyPodlaRebrika[rebrik.id].orEmpty()
+            .filter { !it.jeDetsky && jePovoleny(v, it) && it.uroven <= aktualny.uroven - o }
+            .filter { it.meranie == "vydrz" || it.cielMax > 8 }
+            .maxByOrNull { it.uroven }
+            ?: aktualny.takeIf { (it.meranie == "vydrz" || it.cielMax > 8) && it.uroven <= 2 }
+    }
 
     /**
      * Intenzívny kruh: 6-10 jednoduchých stanovíšť na čas, 2-3 kolá. Zručnosti nikdy v kruhu -
@@ -476,6 +504,8 @@ object Generator {
         val nahoda = kotlin.random.Random(v.dnesEpochDen)
         val podlaSkupiny = dostupneCviky(v, null)
             .filter { (r, _) -> r.id !in MIMO_KRUHU }
+            // v kruhu o dva stupne ľahšie - únava kazí techniku
+            .mapNotNull { (r, _) -> lahsiCvik(v, r)?.let { r to it } }
             .filter { (r, _) -> Skupina.z(r.skupina) in setOf(Skupina.TLAK, Skupina.TAH, Skupina.NOHY, Skupina.STRED) }
             .shuffled(nahoda)
             .groupBy { Skupina.z(it.first.skupina) }
@@ -545,16 +575,37 @@ object Generator {
 
     // ---------------------------------------------------------------- bloky
 
-    private fun zostavRozohriatie(v: VstupGeneratora, minuty: Int): List<PlanPolozka> {
+    /** Rebríky, ktoré idú na zápästia v opore - pred nimi patrí príprava zápästí. */
+    private val NA_ZAPASTIA = setOf("stojka", "lsit", "kliky-do-stojky", "kliky", "dipy")
+
+    /** Rebríky vo vise - pred nimi aktivácia lopatiek (škapulárne príťahy). */
+    private val VO_VISE = setOf("pritahy", "muscleup", "vis", "nohy-k-hrazde")
+
+    private fun zostavRozohriatie(v: VstupGeneratora, minuty: Int, dnes: Set<String>): List<PlanPolozka> {
         if (minuty <= 0) return emptyList()
         val pocet = when {
             minuty <= 3 -> 3
             minuty <= 5 -> 4
             else -> 5
         }
+        // Cielená príprava: zápästia pred oporou na rukách, lopatky pred visom.
+        val cielene = buildList {
+            if (dnes.any { it in NA_ZAPASTIA }) {
+                v.rebriky.firstOrNull { it.id == "mobilita-zapastia" }?.let { r ->
+                    v.cvikyPodlaRebrika[r.id].orEmpty().filter { it.uroven <= 3 && jePovoleny(v, it) }
+                        .take(2).forEach { add(r to it) }
+                }
+            }
+            if (dnes.any { it in VO_VISE }) {
+                v.rebriky.firstOrNull { it.id == "pritahy" }?.let { r ->
+                    v.cvikyPodlaRebrika[r.id].orEmpty().firstOrNull { it.uroven == 1 && jePovoleny(v, it) }?.let { add(r to it) }
+                }
+            }
+        }
         // Každý deň iný výrez zásobníka - inak by to boli navždy prvé cviky katalógu.
-        return rotuj(zasobnikCvikov(v, Skupina.ROZOHRIATIE), v.dnesEpochDen)
-            .take(pocet)
+        val vseobecne = rotuj(zasobnikCvikov(v, Skupina.ROZOHRIATIE), v.dnesEpochDen)
+            .take((pocet - cielene.size).coerceAtLeast(2))
+        return (vseobecne + cielene)
             .map { (rebrik, cvik) ->
                 PlanPolozka(
                     cvik = cvik,
@@ -583,7 +634,9 @@ object Generator {
         val zrucnosti = when (v.nastavenie.zrucnosti) {
             PocetZrucnosti.JEDNA -> dostupne.take(1)
             PocetZrucnosti.STRIEDAT -> rotuj(dostupne, v.dnesEpochDen).take(1)
-            PocetZrucnosti.DVE -> dostupne.take(if (minuty >= 4) 2 else 1)
+            // Pri viac než dvoch cieľoch sa striedajú, inak by tretí nikdy neprišiel na rad.
+            PocetZrucnosti.DVE -> (if (dostupne.size > 2) rotuj(dostupne, v.dnesEpochDen) else dostupne)
+                .take(if (minuty >= 4) 2 else 1)
         }
 
         if (zrucnosti.isEmpty()) return emptyList()
@@ -608,7 +661,8 @@ object Generator {
                 serie = serieNaZrucnost,
                 ciel = cielPre(v, cvik, konzervativne = true),
                 naposledy = naposledy(v, cvik),
-                pauzaS = Pravidla.PAUZA_SKILL_S,
+                // Silové kroky zručnosti (výbušné príťahy 3-5) potrebujú dlhú pauzu ako sila.
+                pauzaS = if (cvik.cielMax <= 6 && cvik.meranie != "vydrz") Pravidla.PAUZA_SILA_TAZKA_S else Pravidla.PAUZA_SKILL_S,
                 cielRir = Pravidla.CIEL_RIR_SKILL,
             )
         }
@@ -659,7 +713,7 @@ object Generator {
                 serie = if (v.deload) maxOf(1, serie - 1) else serie,
                 ciel = cielPre(v, cvik, konzervativne = v.deload),
                 naposledy = naposledy(v, cvik),
-                pauzaS = if (cvik.cielMax <= 5) Pravidla.PAUZA_SILA_TAZKA_S else Pravidla.PAUZA_SILA_S,
+                pauzaS = pauzaSily(rebrik, cvik),
                 cielRir = if (v.deload) 3 else Pravidla.CIEL_RIR_SILA,
             )
             pouziteRebriky += rebrik.id
@@ -669,9 +723,10 @@ object Generator {
         // PRVÝ PRIECHOD: z každej pohybovej skupiny najlepší cvik.
         // Bez tohto by sa do tréningu dostali dva tlaky a žiadny ťah - a práve
         // nerovnováha medzi tlakom a ťahom je najčastejší zdroj problémov s ramenami.
+        // Doplnkové rebríky (lýtka, predlaktia, vis…) nesmú zabrať jediné miesto skupiny.
         for ((rebrik, cvik, _) in zoradene) {
             if (vybrane.size >= pocetCvikov) break
-            if (rebrik.id in pouziteRebriky) continue
+            if (rebrik.id in pouziteRebriky || rebrik.id in DOPLNKOVE) continue
             if (Skupina.z(rebrik.skupina) in pokryteSkupiny) continue
             pridaj(rebrik, cvik)
         }
@@ -688,8 +743,8 @@ object Generator {
             zdovodnenie += "Dnes je dôraz na partiu „${najvacsiDeficit.key.nazov}\" — " +
                 "tento týždeň jej chýba najviac sérií do cieľa."
         }
-        zdovodnenie += "Pauzy 90 s (pri najťažších stupňoch 2,5 min). Nad 90 s sa pre rast svalu " +
-            "podľa meta-analýzy nič merateľné nepridá — dlhšia pauza pomáha hlavne maximálnej sile."
+        zdovodnenie += "Pauzy podľa cviku: 60 s pri doplnkoch (lýtka, stred), 90 s bežne, 2–2,5 min pri " +
+            "najťažších stupňoch. Kratšie si ich nastavíš v „Ako dnes“ → Pauzy."
 
         return vybrane
     }
@@ -698,6 +753,8 @@ object Generator {
         val pocet = if (minuty >= 8) 4 else 3
         return dostupneCviky(v, null)
             .filter { (rebrik, _) -> Skupina.z(rebrik.skupina) in setOf(Skupina.NOHY, Skupina.STRED) }
+            .filter { (rebrik, _) -> rebrik.id !in MIMO_KRUHU }
+            .mapNotNull { (r, _) -> lahsiCvik(v, r)?.let { r to it } }
             // deterministicky podľa dňa - plán na Domove a v prehrávači musí byť ten istý
             .shuffled(kotlin.random.Random(v.dnesEpochDen))
             .distinctBy { it.first.id }
@@ -842,12 +899,17 @@ object Generator {
             Objem.deficit(ciel, v.objemTyzdna[partia] ?: 0.0)
         }
 
+    /**
+     * Skóre cviku = najväčší príspevok jednej partie + 0,3 × ostatné. Prostý súčet uprednostňoval
+     * cviky s tromi partiami (dipy, kliky do stojky) a kliky či drep sa nedostali na rad nikdy
+     * (simulácia v revízii 0.11). Rebrík z posledných dvoch tréningov má nižšie skóre - striedanie.
+     */
     private fun skoreCviku(
         cvik: CvikEntity,
         deficity: Map<Partia, Double>,
         v: VstupGeneratora,
     ): Double {
-        var skore = 0.0
+        val prispevky = mutableListOf<Double>()
         for ((kluc, vaha) in rozparsujPartie(cvik.partie)) {
             val partia = Partia.z(kluc) ?: continue
             val deficit = deficity[partia] ?: 0.0
@@ -863,10 +925,28 @@ object Generator {
                 if (dni <= 0L) prispevok *= 0.2
                 else if (dni == 1L) prispevok *= 0.6
             }
-            skore += prispevok
+            prispevky += prispevok
         }
+        if (prispevky.isEmpty()) return 0.0
+        val najvacsi = prispevky.max()
+        var skore = najvacsi + 0.3 * (prispevky.sum() - najvacsi)
+        if (cvik.rebrikId in v.nedavneRebriky) skore *= 0.6
         return skore
     }
+
+    /**
+     * Pauza silového cviku podľa toho, čo to je: doplnky (lýtka, predlaktia, stred) 60 s,
+     * ťažké stupne do 5 opakovaní 150 s, do 8 opakovaní 120 s, inak 90 s.
+     */
+    private fun pauzaSily(rebrik: RebrikEntity, cvik: CvikEntity): Int = when {
+        rebrik.id in DOPLNKOVE || Skupina.z(rebrik.skupina) == Skupina.STRED -> Pravidla.PAUZA_DOPLNOK_S
+        cvik.meranie != "vydrz" && cvik.cielMax <= 5 -> Pravidla.PAUZA_SILA_TAZKA_S
+        cvik.meranie != "vydrz" && cvik.cielMax <= 8 -> Pravidla.PAUZA_SILA_STREDNA_S
+        else -> Pravidla.PAUZA_SILA_S
+    }
+
+    /** Doplnkové rebríky - do silového bloku až po hlavných pohyboch. */
+    private val DOPLNKOVE = setOf("vis", "predlaktia", "zadne-delty", "vypony", "poskoky")
 
     /**
      * Dávka na dnes: z posledného výkonu (dvojitá progresia, [Pravidla.dalsiCiel]), bez histórie
@@ -882,8 +962,12 @@ object Generator {
     private fun naposledy(v: VstupGeneratora, cvik: CvikEntity): List<Int> =
         v.poslednyVykon[cvik.id].orEmpty().mapNotNull { it.skutocnaHodnota }
 
-    private fun cielProCvik(cvik: CvikEntity, konzervativne: Boolean): Int =
-        if (konzervativne) cvik.cielMin else ((cvik.cielMin + cvik.cielMax) / 2).coerceAtLeast(1)
+    /**
+     * Dávka bez histórie (nový stupeň): spodok pásma. Ďalej ju posúva dvojitá progresia -
+     * štart v strede pásma bol pri novom, ťažšom cviku zbytočne ambiciózny (revízia 0.11).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    private fun cielProCvik(cvik: CvikEntity, konzervativne: Boolean): Int = cvik.cielMin.coerceAtLeast(1)
 
     /** Zoznam od posunu podľa dňa (deterministicky) - rozohriatie a mobilita sa tak striedajú. */
     private fun <T> rotuj(zoznam: List<T>, den: Long): List<T> {

@@ -480,4 +480,44 @@ class GeneratorTest {
         val d = Generator.doplnok(vstup(), Blok.SILA, setOf("kliky"))
         assertTrue(d != null && d.polozky.none { it.rebrikId == "kliky" })
     }
+
+    // ---------------------------------------------------------------- 0.11: revízia
+
+    @Test
+    fun `rebrik z poslednych treningov ustupi inemu cviku tej istej skupiny`() {
+        val sDvoma = cviky + ("dipy3" to listOf(cvik("dipy3", 1, "hrudnik:1.0,triceps:1.0,ramena:0.5")))
+        val rebrikyD = rebriky + rebrik("dipy3", "tlak")
+        val bez = Generator.zostav(vstup(minuty = 30).copy(rebriky = rebrikyD, cvikyPodlaRebrika = sDvoma))
+        val tlakBez = bez.bloky.first { it.blok == Blok.SILA }.polozky.map { it.rebrikId }
+        val s = Generator.zostav(
+            vstup(minuty = 30).copy(rebriky = rebrikyD, cvikyPodlaRebrika = sDvoma, nedavneRebriky = tlakBez.toSet()),
+        )
+        assertTrue("striedanie: ${s.bloky.first { it.blok == Blok.SILA }.polozky.map { it.rebrikId }}",
+            s.bloky.first { it.blok == Blok.SILA }.polozky.map { it.rebrikId } != tlakBez)
+    }
+
+    @Test
+    fun `rozcvicka pred stojkou pripravi zapastia`() {
+        val r = rebriky + rebrik("mobilita-zapastia", "mobilita")
+        val c = cviky + ("mobilita-zapastia" to listOf(cvik("mobilita-zapastia", 1, ""), cvik("mobilita-zapastia", 2, "")))
+        val plan = Generator.zostav(vstup(minuty = 30, ciele = listOf("stojka")).copy(rebriky = r, cvikyPodlaRebrika = c))
+        val rozc = plan.bloky.first { it.blok == Blok.ROZOHRIATIE }.polozky.map { it.rebrikId }
+        assertTrue("rozcvička: $rozc", "mobilita-zapastia" in rozc)
+    }
+
+    @Test
+    fun `poskoky nejdu do kruhu`() {
+        val r = rebriky + rebrik("poskoky", "nohy")
+        val c = cviky + ("poskoky" to listOf(cvik("poskoky", 1, "lytka:1.0", meranie = "vydrz")))
+        val plan = Generator.zostav(
+            vstup(minuty = 30, nastavenie = NastavenieTreningu(styl = StylTreningu.KRUH)).copy(rebriky = r, cvikyPodlaRebrika = c),
+        )
+        assertTrue(plan.vsetkyPolozky.none { it.second.rebrikId == "poskoky" })
+    }
+
+    @Test
+    fun `novy stupen zacina na spodku pasma`() {
+        val sila = Generator.zostav(vstup()).bloky.first { it.blok == Blok.SILA }
+        assertTrue(sila.polozky.all { it.ciel == it.cvik.cielMin })
+    }
 }

@@ -15,7 +15,11 @@ object Pravidla {
      * nepridá; ťažké stupne (cieľ do 5 opakovaní) majú dlhšiu, lebo maximálna sila z nej ešte ťaží (Grgic 2018).
      */
     const val PAUZA_SILA_S = 90
+    const val PAUZA_SILA_STREDNA_S = 120
     const val PAUZA_SILA_TAZKA_S = 150
+
+    /** Doplnky (lýtka, predlaktia, stred) - malá únava, stačí kratšia pauza (revízia 0.11). */
+    const val PAUZA_DOPLNOK_S = 60
 
     /** Páry (supersety): krátky prechod medzi cvikmi páru, pauza až po celom páre (Zhang 2025). */
     const val PRECHOD_PAR_S = 20
@@ -74,6 +78,8 @@ object Pravidla {
         val ciel = when {
             najslabsia >= plan && rezerva -> plan + krok
             najslabsia >= plan -> plan
+            // Tesne nesplnené (o krok) = zopakovať plán; jedna zlá séria nemá zhodiť celú dávku.
+            najslabsia >= plan - krok -> plan
             else -> najslabsia
         }
         return ciel.coerceIn(cvik.cielMin, maxOf(cvik.cielMin, cvik.cielMax))

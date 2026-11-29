@@ -237,8 +237,11 @@ data class PartnerZapis(
     val krok: PartnerKrok,
     val blok: Blok,
     val hodnota: Int,
+    /** null = nezadané (nikto neťukol) - vtedy sa nepostupuje, appka nesmie hádať za človeka */
     val rir: Rir?,
     val priznak: Boolean = false,
+    /** či sa pri tomto bloku pýta rezerva (sila, kondícia, zručnosť) */
+    val pytaRezervu: Boolean = rir != null,
 )
 
 /** Otázka na príznak tela po sérii hlavného cvičiaceho (séria je už zapísaná, príznak sa dopíše). */
@@ -804,7 +807,10 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
             krok = p,
             blok = krok.blok,
             hodnota = p.polozka.ciel,
-            rir = if (krok.blok in BLOKY_S_REZERVOU) Rir.JEDNO_DVE else null,
+            // Rezerva sa NEpredvypĺňa: predvolené „1–2" posúvalo partnera v rebríkoch bez jediného
+            // ťuknutia, aj v režime panvového dna (revízia 0.11).
+            rir = null,
+            pytaRezervu = krok.blok in BLOKY_S_REZERVOU,
         )
         if (krok.blok in BLOKY_S_VYKONOM) _partnerZapis.value = zapis else zapisPartnera(zapis)
     }
@@ -2779,7 +2785,7 @@ private fun ZapisPartnera(z: PartnerZapis, partner: PartnerStopa, uprav: ((Partn
             ) { Icon(Icons.Rounded.Add, contentDescription = "Viac") }
         }
         val rir = z.rir
-        if (rir != null) {
+        if (z.pytaRezervu) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(Rir.NIC to "Už nič", Rir.JEDNO_DVE to "Ešte 1–2", Rir.TRI_A_VIAC to "Ešte 3+").forEach { (r, dlhy) ->

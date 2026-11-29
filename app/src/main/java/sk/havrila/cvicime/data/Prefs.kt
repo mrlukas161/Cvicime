@@ -31,6 +31,11 @@ class Prefs(context: Context) {
             ?: if (hlasZapnuty) RezimZvuku.HLAS else RezimZvuku.PIPANIE
         set(v) = p.edit().putString("rezim_zvuku", v.kluc).apply()
 
+    /** Obmedzenia hlavného používateľa (kľúče [sk.havrila.cvicime.data.model.Obmedzenie] oddelené čiarkou). */
+    var mojeObmedzenia: String
+        get() = p.getString("moje_obmedzenia", "") ?: ""
+        set(v) = p.edit().putString("moje_obmedzenia", v).apply()
+
     /** Hlasové povely (po sérii sa appka spýta a chvíľu počúva). Vyžaduje povolenie mikrofónu. */
     var hlasovePovely: Boolean
         get() = p.getBoolean("hlasove_povely", false)

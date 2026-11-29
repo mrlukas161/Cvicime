@@ -131,8 +131,10 @@ class Repozitar(context: Context) {
 
     fun cieleTok(ucastnikId: Long) = denik.aktivneCieleTok(ucastnikId)
 
+    /** Obmedzenia cvičiaceho; hlavný používateľ ich má v Nastaveniach (napr. šetriť rameno). */
     suspend fun obmedzenia(ucastnikId: Long): Set<Obmedzenie> =
-        if (ucastnikId == 0L) emptySet() else Obmedzenie.zCsv(denik.ucastnik(ucastnikId)?.obmedzenia.orEmpty())
+        if (ucastnikId == 0L) Obmedzenie.zCsv(prefs.mojeObmedzenia)
+        else Obmedzenie.zCsv(denik.ucastnik(ucastnikId)?.obmedzenia.orEmpty())
 
     // ---------------------------------------------------------------- generovanie tréningu
 
@@ -198,6 +200,13 @@ class Repozitar(context: Context) {
         val poslednyVykon = denik.posledneSerieSily(ucastnikId)
             .groupBy { it.cvikId }
             .mapValues { (_, serie) -> serie.filter { it.treningId == serie.first().treningId }.sortedBy { it.poradie } }
+        // Rebríky silového bloku z posledných dvoch tréningov tohto cvičiaceho - striedanie cvikov.
+        val nedavne = denik.posledneTreningy(10)
+            .map { t -> denik.serieTreningu(t.id).filter { it.ucastnikId == ucastnikId && it.blok == "sila" } }
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .flatMap { serie -> serie.map { it.rebrikId } }
+            .toSet()
         val spolocne = prefs.nastavenieTreningu
         return VstupGeneratora(
                 dostupneMinuty = dostupneMinuty,
@@ -214,6 +223,7 @@ class Repozitar(context: Context) {
                 cvikyPodlaRebrika = cvikyPodlaRebrika,
                 vylucitZnacky = obmedzenia.flatMap { it.vylucujeZnacky }.toSet(),
                 poslednyVykon = poslednyVykon,
+                nedavneRebriky = nedavne,
                 // „Ako dnes" je spoločné pre všetkých, čo dnes cvičia - rovnaký štýl, každý svoj plán.
                 // Kto cvičí popri, má vlastnú voľbu „všetko na čas" (ty na počet, ona na čas).
                 nastavenie = if (popri) {
@@ -342,6 +352,11 @@ class Repozitar(context: Context) {
             val cvik = katalog.cvik(serieRebrika.first().cvikId) ?: continue
             val max = katalog.maxUroven(rebrikId) ?: continue
             val aktualna = urovenVRebriku(rebrikId, ucastnikId)
+            // Cvičil sa nižší stupeň (ústup pre náradie alebo obmedzenie)? Potom nič neposúvať -
+            // inak by stupeň rástol, hoci človek robí stále to isté (revízia 0.11).
+            if (cvik.uroven != aktualna) continue
+            // Panvové dno sa neposúva automaticky - len ručne, keď je bez príznakov.
+            if (rebrikId == REBRIK_PANVOVE_DNO) continue
             when {
                 Pravidla.maPostupitVyssie(serieRebrika, cvik) && aktualna < max -> {
                     nastavUroven(rebrikId, aktualna + 1, ucastnikId)
