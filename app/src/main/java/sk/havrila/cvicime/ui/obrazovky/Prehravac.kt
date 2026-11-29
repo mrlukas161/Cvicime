@@ -974,6 +974,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun zapojDieta(dietaId: Long) {
         val dieta = repo.denik.deti().firstOrNull { it.id == dietaId } ?: return
         if (detskeCviky.isEmpty()) detskeCviky = repo.katalog.detskeCviky()
+        naradieDomu = repo.naradie().map { it.kluc }.toSet()
         val d = _detsky.value
         if (d != null) {
             if (dietaId in d.deti) return
@@ -991,8 +992,8 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
             meno = dieta.meno,
             deti = listOf(dieta.id),
             vek = dieta.vek,
-            moznosti = vyberDvoch(emptyList()),
         )
+        _detsky.value = _detsky.value?.copy(moznosti = vyberDvoch(emptyList()))
         // Dieťa pridané uprostred tréningu: tréning je odteraz rodinný (štatistiky, história).
         if (treningId > 0) repo.oznacRodinny(treningId)
     }
@@ -1175,9 +1176,21 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ detská vetva
 
+    /** Náradie domácnosti - detské cviky na hrazde sa bez hrazdy neponúkajú. */
+    private var naradieDomu: Set<String> = emptySet()
+
+    /**
+     * Dve možnosti pre dieťa: len cviky primerané veku najmladšieho v kole (minVek z katalógu)
+     * a s náradím, ktoré doma je. Dvojročnému sa neponúkne plameniak so zavretými očami.
+     */
     private fun vyberDvoch(uzSpravene: List<String>): List<CvikEntity> {
-        val kandidati = detskeCviky.filter { it.id !in uzSpravene }
-        return (kandidati.ifEmpty { detskeCviky }).shuffled().take(2)
+        val vek = _detsky.value?.vek ?: 99
+        val vhodne = detskeCviky.filter { c ->
+            c.minVek <= vek && c.naradie.split(",").map { it.trim() }.filter { it.isNotBlank() && it != "ziadne" }
+                .all { it in naradieDomu }
+        }.ifEmpty { detskeCviky }
+        val kandidati = vhodne.filter { it.id !in uzSpravene }
+        return (kandidati.ifEmpty { vhodne }).shuffled().take(2)
     }
 
     private var detskyOdpocet: Job? = null
