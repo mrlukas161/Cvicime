@@ -20,12 +20,16 @@ import org.json.JSONObject
  *           "meranie": "opakovania", "cielMin": 8, "cielMax": 15,
  *           "naradie": ["stena"], "partie": {"hrudnik": 1.0, "triceps": 0.5},
  *           "cue": ["..."], "chyby": ["..."], "jeDetsky": false, "zviera": null,
- *           "pohyb": "klik-stena" }
+ *           "pohyb": "klik-stena",
+ *           "jednostranny": false, "minVek": 2, "sekundyOpakovania": 20 }
  *       ]
  *     }
  *   ]
  * }
  * ```
+ *
+ * Nepovinné polia: `jednostranny` (cieľ platí na každú stranu zvlášť), `minVek` (detské cviky,
+ * predvolene [MIN_VEK_DIETATA]), `sekundyOpakovania` (pomalé tempo / výdrž v opakovaní - pre odhad času).
  *
  * Katalóg sa prepisuje vždy, keď sa zmení `verzia` v súbore alebo keď je databáza prázdna.
  * Používateľské úrovne v rebríkoch to neovplyvní - tie sú v denik.db.
@@ -36,6 +40,9 @@ object KatalogLoader {
     private const val SUBOR = "katalog.json"
     private const val PREFS = "katalog_prefs"
     private const val KLUC_VERZIA = "nacitana_verzia"
+
+    /** Detský cvik bez uvedeného `minVek` je vhodný od 2 rokov. */
+    const val MIN_VEK_DIETATA = 2
 
     /** Vráti počet načítaných cvikov, alebo -1 ak sa načítanie nevykonalo (netreba). */
     suspend fun nacitajAkTreba(context: Context): Int = try {
@@ -78,6 +85,7 @@ object KatalogLoader {
             val poleCvikov = r.getJSONArray("cviky")
             for (j in 0 until poleCvikov.length()) {
                 val c = poleCvikov.getJSONObject(j)
+                val jeDetsky = c.optBoolean("jeDetsky", false)
                 cviky += CvikEntity(
                     id = c.getString("id"),
                     rebrikId = rebrikId,
@@ -90,10 +98,13 @@ object KatalogLoader {
                     partie = c.optJSONObject("partie").naPartie(),
                     cue = c.optJSONArray("cue").naZoznam(),
                     chyby = c.optJSONArray("chyby").naZoznam(),
-                    jeDetsky = c.optBoolean("jeDetsky", false),
+                    jeDetsky = jeDetsky,
                     zviera = c.optString("zviera").takeIf { it.isNotBlank() && it != "null" },
                     znacky = c.optJSONArray("znacky").naCsv(),
                     pohyb = c.optString("pohyb").takeIf { it.isNotBlank() && it != "null" },
+                    jednostranny = c.optBoolean("jednostranny", false),
+                    minVek = c.optInt("minVek", if (jeDetsky) MIN_VEK_DIETATA else 0),
+                    sekundyOpakovania = c.optInt("sekundyOpakovania", 0).takeIf { it > 0 },
                 )
             }
         }

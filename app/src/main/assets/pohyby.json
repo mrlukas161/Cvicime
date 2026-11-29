@@ -418,6 +418,10 @@
    {"bok": [0.0, 0.5], "trup": 90, "hlava": 90, "nP": {"ik": [0.1, 0.03], "o": 1}, "rP": [-88, -90, -90], "t": 1000, "drz": 200},
    {"bok": [0.0, 0.5], "trup": 90, "hlava": 90, "nP": {"ik": [0.1, 0.03], "o": 1}, "rP": [6, -6, -6], "t": 1800, "drz": 500}
   ]},
+  {"id": "upazovanie", "nazov": "Upažovanie v stoji (spredu)", "pohlad": "pred", "druh": "opakovanie", "rekvizity": [{"typ": "zem"}, {"typ": "jednorucka", "bod": "rP"}, {"typ": "jednorucka", "bod": "rZ"}], "pozy": [
+   {"bok": [0.0, 0.52], "trup": 90, "nP": {"ik": [0.1, 0.03], "o": 1}, "rP": [-84, -88, -88], "t": 1000, "drz": 200},
+   {"bok": [0.0, 0.52], "trup": 90, "nP": {"ik": [0.1, 0.03], "o": 1}, "rP": [0, -10, -10], "t": 1800, "drz": 400}
+  ]},
   {"id": "zapastie-sed", "nazov": "Zápästie s jednoručkou v sede", "pohlad": "bok", "druh": "opakovanie", "rekvizity": [{"typ": "zem"}, {"typ": "stolicka", "x": -0.03}, {"typ": "jednorucka", "bod": "rP"}], "pozy": [
    {"bok": [0.0, 0.31], "trup": 58, "nP": {"ik": [0.25, 0.03], "o": 1}, "nZ": {"ik": [0.22, 0.03], "o": 1}, "rP": [-100, -4, -70], "rZ": [-102, -6, -60], "t": 1000, "drz": 150},
    {"bok": [0.0, 0.31], "trup": 58, "nP": {"ik": [0.25, 0.03], "o": 1}, "nZ": {"ik": [0.22, 0.03], "o": 1}, "rP": [-100, -4, 45], "rZ": [-102, -6, -60], "t": 1200, "drz": 150}
@@ -623,6 +627,10 @@
    {"bok": [0, 0.52], "trup": 90, "nP": [-62, 158, 200], "nZ": {"ik": [-0.01, 0.03], "o": 1, "c": 0}, "rP": [-150, -130], "rZ": [-30, -50], "t": 2000}
   ]},
   {"id": "predklon-bokov-stena", "nazov": "Predklon v bokoch k stene", "pohlad": "bok", "druh": "opakovanie", "rekvizity": [{"typ": "zem"}, {"typ": "stena", "x": -0.28, "y1": 0.0, "y2": 1.0}], "pozy": [
+   {"bok": [0.0, 0.52], "trup": 90, "nP": {"ik": [0.02, 0.03], "o": 1}, "nZ": {"ik": [-0.02, 0.03], "o": 1}, "rP": [-95, -92], "rZ": [-95, -92], "t": 1800, "drz": 200},
+   {"bok": [-0.2, 0.47], "trup": 24, "hlava": 49, "nP": {"ik": [0.03, 0.03], "o": 1, "c": 0}, "nZ": {"ik": [0.0, 0.03], "o": 1, "c": 0}, "rP": [-95, -92], "rZ": [-95, -92], "t": 1300, "drz": 300}
+  ]},
+  {"id": "predklon-bokov", "nazov": "Predklon v bokoch", "pohlad": "bok", "druh": "opakovanie", "rekvizity": [{"typ": "zem"}], "pozy": [
    {"bok": [0.0, 0.52], "trup": 90, "nP": {"ik": [0.02, 0.03], "o": 1}, "nZ": {"ik": [-0.02, 0.03], "o": 1}, "rP": [-95, -92], "rZ": [-95, -92], "t": 1800, "drz": 200},
    {"bok": [-0.2, 0.47], "trup": 24, "hlava": 49, "nP": {"ik": [0.03, 0.03], "o": 1, "c": 0}, "nZ": {"ik": [0.0, 0.03], "o": 1, "c": 0}, "rP": [-95, -92], "rZ": [-95, -92], "t": 1300, "drz": 300}
   ]},

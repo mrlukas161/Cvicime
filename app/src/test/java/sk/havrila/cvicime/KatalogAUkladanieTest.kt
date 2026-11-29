@@ -105,6 +105,40 @@ class KatalogAUkladanieTest {
         }
     }
 
+    /** Katalóg v6: každý detský cvik má v assets výslovný minimálny vek a ten sa prenesie do databázy. */
+    @Test
+    fun `kazdy detsky cvik ma minimalny vek`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val koren = org.json.JSONObject(app.assets.open("katalog.json").bufferedReader().use { it.readText() })
+        val rebriky = koren.getJSONArray("rebriky")
+        var detskych = 0
+        for (i in 0 until rebriky.length()) {
+            val cviky = rebriky.getJSONObject(i).getJSONArray("cviky")
+            for (j in 0 until cviky.length()) {
+                val c = cviky.getJSONObject(j)
+                if (!c.optBoolean("jeDetsky")) continue
+                detskych++
+                assertTrue("detský cvik ${c.getString("id")} nemá minVek", c.has("minVek"))
+                assertTrue("minVek mimo 2..10 v ${c.getString("id")}", c.getInt("minVek") in 2..10)
+            }
+        }
+        assertTrue("detských cvikov je málo: $detskych", detskych > 20)
+        val vDb = repo.rebriky().flatMap { repo.cvikyRebrika(it.id) }
+        assertTrue(vDb.filter { it.jeDetsky }.all { it.minVek >= 2 })
+        assertTrue(vDb.filter { !it.jeDetsky }.all { it.minVek == 0 })
+        assertEquals(5, repo.cvik("detske-hrazda-2")!!.minVek)
+        assertEquals(6, repo.cvik("detske-vydrze-2")!!.minVek)
+    }
+
+    @Test
+    fun `jednostranny priznak a tempo sa nacitaju z katalogu`() = runTest {
+        assertTrue(repo.cvik("drep-7")!!.jednostranny)
+        assertTrue(repo.cvik("veslovanie-2")!!.jednostranny)
+        assertFalse(repo.cvik("kliky-1")!!.jednostranny)
+        assertEquals(20, repo.cvik("panvove-dno-2")!!.sekundyOpakovania)
+        assertEquals(null, repo.cvik("kliky-1")!!.sekundyOpakovania)
+    }
+
     /** Mobilita a rozohriatie nesmú nafukovať týždenný objem. */
     @Test
     fun `rozohriatie a mobilita nemaju priradene partie`() = runTest {
