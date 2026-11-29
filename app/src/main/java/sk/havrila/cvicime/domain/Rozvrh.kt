@@ -73,23 +73,38 @@ object Rozvrh {
         }
     }
 
-    /** Sekundy práce jednej série - na čas podľa odpočtu, inak odhad z opakovaní. */
-    fun sekundPrace(p: PlanPolozka): Int = p.naCasS ?: when (Meranie.z(p.cvik.meranie)) {
-        Meranie.VYDRZ -> p.ciel
-        Meranie.VZDIALENOST -> 30
-        // ~3,5 s na opakovanie + nastavenie do polohy; kratšia séria než 20 s reálne netrvá
-        Meranie.OPAKOVANIA -> (p.ciel * 3.5).toInt().coerceAtLeast(20)
+    /**
+     * Sekundy práce jednej série - na čas podľa odpočtu, inak odhad z opakovaní.
+     * Jednostranný cvik (cieľ platí na každú stranu) trvá dvakrát dlhšie.
+     */
+    fun sekundPrace(p: PlanPolozka): Int {
+        val jednaStrana = p.naCasS ?: when (Meranie.z(p.cvik.meranie)) {
+            Meranie.VYDRZ -> p.ciel
+            Meranie.VZDIALENOST -> 30
+            // ~3,5 s na opakovanie (alebo tempo z katalógu, napr. výdrž panvového dna + oddych);
+            // kratšia séria než 20 s reálne netrvá
+            Meranie.OPAKOVANIA -> (p.ciel * (p.cvik.sekundyOpakovania?.toDouble() ?: 3.5)).toInt().coerceAtLeast(20)
+        }
+        return if (p.cvik.jednostranny) jednaStrana * 2 else jednaStrana
     }
+
+    /** Bloky, po ktorých sérii sa prehrávač pýta na počet a rezervu - odpoveď zaberie pár sekúnd. */
+    private val BLOKY_S_OTAZKOU = setOf(Blok.SILA, Blok.SKILL, Blok.KONDICIA)
+
+    /** Odhad sekúnd na odpoveď po sérii (počet + rezerva). */
+    const val SEKUND_NA_OTAZKU = 8
 
     /**
      * Poctivý odhad trvania: práca + pauzy po sériách (aj medzi cvikmi) + ~8 s na presun
-     * k ďalšiemu cviku. Posledná pauza tréningu sa neráta.
+     * k ďalšiemu cviku + ~8 s na otázku po sérii v blokoch, ktoré sa pýtajú.
+     * Posledná pauza tréningu sa neráta.
      */
     fun odhadMinut(kroky: List<RozvrhKrok>): Int {
         if (kroky.isEmpty()) return 0
         var sekundy = 0
         kroky.forEachIndexed { i, k ->
             sekundy += sekundPrace(k.polozka)
+            if (k.blok in BLOKY_S_OTAZKOU) sekundy += SEKUND_NA_OTAZKU
             if (i < kroky.lastIndex) {
                 sekundy += k.pauzaPoS
                 if (kroky[i + 1].polozka.cvik.id != k.polozka.cvik.id) sekundy += 8

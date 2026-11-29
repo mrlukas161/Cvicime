@@ -1,5 +1,5 @@
 {
- "verzia": 5,
+ "verzia": 6,
  "rebriky": [
   {
    "id": "rozohriatie",
@@ -104,7 +104,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "rozohriatie-5",
@@ -128,7 +129,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "rozohriatie-6",
@@ -230,9 +232,9 @@
      "meranie": "vydrz",
      "pohyb": "tuck-lsit-vyvysene",
      "cielMin": 15,
-     "cielMax": 20,
+     "cielMax": 30,
      "naradie": [
-      "schod"
+      "podlozka"
      ],
      "partie": {
       "stred": 1.0,
@@ -240,7 +242,7 @@
       "ramena": 0.5
      },
      "cue": [
-      "Dlane polož na schod alebo na dve knihy.",
+      "Dlane polož na vyvýšenie: knihy, jednoručky alebo paralety.",
       "Pritiahni kolená k hrudníku a odlep nohy zo zeme.",
       "Chrbát drž mierne zaguľatený, panvu podsaď."
      ],
@@ -260,7 +262,7 @@
      "meranie": "vydrz",
      "pohyb": "tuck-lsit",
      "cielMin": 15,
-     "cielMax": 20,
+     "cielMax": 30,
      "naradie": [
       "podlozka"
      ],
@@ -291,7 +293,7 @@
      "meranie": "vydrz",
      "pohyb": "tuck-lsit-rozsireny",
      "cielMin": 12,
-     "cielMax": 15,
+     "cielMax": 20,
      "naradie": [
       "podlozka"
      ],
@@ -346,12 +348,12 @@
      ]
     },
     {
-     "id": "lsit-7",
+     "id": "lsit-8",
      "uroven": 7,
-     "nazov": "Roznožný L-sit",
+     "nazov": "Plný L-sit na vyvýšených rukách",
      "meranie": "vydrz",
-     "pohyb": "lsit",
-     "cielMin": 12,
+     "pohyb": "lsit-vyvysene",
+     "cielMin": 10,
      "cielMax": 15,
      "naradie": [
       "podlozka"
@@ -362,38 +364,7 @@
       "ramena": 0.5
      },
      "cue": [
-      "Obe nohy vystri a rozdeľ ich do strán.",
-      "Kolená a špičky drž prepnuté.",
-      "Hrudník drž vzpriamený, netlač ho dopredu."
-     ],
-     "chyby": [
-      "Pokrčené kolená.",
-      "Nohy klesajú pod úroveň panvy."
-     ],
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": [
-      "tlak_brucho"
-     ]
-    },
-    {
-     "id": "lsit-8",
-     "uroven": 8,
-     "nazov": "Plný L-sit na vyvýšených rukách",
-     "meranie": "vydrz",
-     "pohyb": "lsit-vyvysene",
-     "cielMin": 10,
-     "cielMax": 15,
-     "naradie": [
-      "schod"
-     ],
-     "partie": {
-      "stred": 1.0,
-      "triceps": 0.5,
-      "ramena": 0.5
-     },
-     "cue": [
-      "Dlane na schode, obe nohy vystri k sebe do vodorovnej polohy.",
+      "Dlane na vyvýšení (knihy / jednoručky / paralety), obe nohy vystri k sebe do vodorovnej polohy.",
       "Špičky prepni a stehná aktívne dvíhaj.",
       "Ramená stále tlač nadol."
      ],
@@ -408,7 +379,7 @@
     },
     {
      "id": "lsit-9",
-     "uroven": 9,
+     "uroven": 8,
      "nazov": "Plný L-sit na zemi",
      "meranie": "vydrz",
      "pohyb": "lsit",
@@ -435,6 +406,38 @@
      "znacky": [
       "tlak_brucho"
      ]
+    },
+    {
+     "id": "lsit-7",
+     "uroven": 9,
+     "nazov": "Roznožný L-sit",
+     "meranie": "vydrz",
+     "pohyb": "lsit",
+     "cielMin": 10,
+     "cielMax": 20,
+     "naradie": [
+      "podlozka"
+     ],
+     "partie": {
+      "stred": 1.0,
+      "triceps": 0.5,
+      "ramena": 0.5
+     },
+     "cue": [
+      "Obe nohy vystri a rozdeľ ich do strán.",
+      "Kolená a špičky drž prepnuté.",
+      "Hrudník drž vzpriamený, netlač ho dopredu.",
+      "Roznoženie je ťažšie než L-sit so spojenými nohami – boky musia nohy viac zdvihnúť."
+     ],
+     "chyby": [
+      "Pokrčené kolená.",
+      "Nohy klesajú pod úroveň panvy."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [
+      "tlak_brucho"
+     ]
     }
    ]
   },
@@ -449,11 +452,11 @@
     {
      "id": "stojka-1",
      "uroven": 1,
-     "nazov": "Stoj pri stene s rukami nad hlavou",
+     "nazov": "Stoj pri stene – ramená k ušiam",
      "meranie": "vydrz",
      "pohyb": "stena-ruky-hore",
-     "cielMin": 20,
-     "cielMax": 30,
+     "cielMin": 15,
+     "cielMax": 20,
      "naradie": [
       "stena"
      ],
@@ -463,44 +466,13 @@
       "predlaktia": 0.5
      },
      "cue": [
-      "Chrbát aj driek pritlač k stene, päty pár centimetrov od nej.",
-      "Vystri ruky hore po stene, lakte prepni.",
-      "Driek musí ostať pri stene – ak sa odlepí, si na hranici rozsahu."
+      "Chrbát aj driek pritlač k stene, ruky vystri hore po stene.",
+      "Ramená vytiahni k ušiam a tlač ruky do stropu – rovnaká poloha ramien ako v stojke.",
+      "Krátka príprava: driek musí ostať pri stene, inak zníž ruky."
      ],
      "chyby": [
       "Prehnutý driek a odlepené rebrá.",
-      "Pokrčené lakte."
-     ],
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": [
-      "nad_hlavu"
-     ]
-    },
-    {
-     "id": "stojka-2",
-     "uroven": 2,
-     "nazov": "Predklon opory (planche lean)",
-     "meranie": "vydrz",
-     "pohyb": "planche-lean",
-     "cielMin": 15,
-     "cielMax": 30,
-     "naradie": [
-      "podlozka"
-     ],
-     "partie": {
-      "ramena": 1.0,
-      "stred": 0.5,
-      "predlaktia": 0.5
-     },
-     "cue": [
-      "Z dosky na vystretých rukách posuň ramená pred zápästia.",
-      "Telo drž v jednej priamke, panvu podsaď.",
-      "Prsty tlač do zeme, aby si nepadal dopredu."
-     ],
-     "chyby": [
-      "Prehnutý driek.",
-      "Krčenie ramien k ušiam."
+      "Ramená stiahnuté nadol namiesto vytiahnutia k ušiam."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -510,7 +482,7 @@
     },
     {
      "id": "stojka-3",
-     "uroven": 3,
+     "uroven": 2,
      "nazov": "Psík hlavou dole (pike hold)",
      "meranie": "vydrz",
      "pohyb": "pike-hold",
@@ -525,7 +497,7 @@
       "predlaktia": 0.5
      },
      "cue": [
-      "Ruky pod ramenami, panvu zdvihni čo najvyššie.",
+      "Ruky pred ramenami, tlač zem od seba, uši medzi ramenami, panvu zdvihni čo najvyššie.",
       "Chrbát drž rovný, radšej pokrč kolená.",
       "Tlač hrudník smerom k stehnám."
      ],
@@ -540,7 +512,7 @@
     },
     {
      "id": "stojka-4",
-     "uroven": 4,
+     "uroven": 3,
      "nazov": "Pike hold s nohami na stoličke",
      "meranie": "vydrz",
      "pohyb": "pike-hold-stolicka",
@@ -566,6 +538,38 @@
      "zviera": null,
      "znacky": [
       "nad_hlavu"
+     ]
+    },
+    {
+     "id": "stojka-2",
+     "uroven": 4,
+     "nazov": "Predklon opory (planche lean)",
+     "meranie": "vydrz",
+     "pohyb": "planche-lean",
+     "cielMin": 15,
+     "cielMax": 30,
+     "naradie": [
+      "podlozka"
+     ],
+     "partie": {
+      "ramena": 1.0,
+      "stred": 0.5,
+      "predlaktia": 0.5
+     },
+     "cue": [
+      "Z dosky na vystretých rukách posuň ramená pred zápästia.",
+      "Telo drž v jednej priamke, panvu podsaď.",
+      "Prsty tlač do zeme, aby si nepadal dopredu."
+     ],
+     "chyby": [
+      "Prehnutý driek.",
+      "Krčenie ramien k ušiam."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [
+      "nad_hlavu",
+      "rameno_zataz"
      ]
     },
     {
@@ -607,7 +611,8 @@
      "cielMin": 5,
      "cielMax": 10,
      "naradie": [
-      "podlozka"
+      "podlozka",
+      "stena"
      ],
      "partie": {
       "ramena": 1.0,
@@ -676,7 +681,7 @@
       "predlaktia": 0.5
      },
      "cue": [
-      "Vyjdi po stene hore, kým sa hrudník nedotýka steny.",
+      "Vyjdi po stene hore, dlane 10–20 cm od steny, steny sa dotýkajú len špičky.",
       "Nohy spoj, špičky prepni, panvu podsaď.",
       "Tlač ramenami od zeme a pozeraj sa medzi ruky."
      ],
@@ -721,38 +726,8 @@
      ]
     },
     {
-     "id": "stojka-10",
-     "uroven": 10,
-     "nazov": "Stojka bruchom k stene s odtiahnutím ruky",
-     "meranie": "opakovania",
-     "pohyb": "stojka-jedna-ruka",
-     "cielMin": 5,
-     "cielMax": 10,
-     "naradie": [
-      "stena"
-     ],
-     "partie": {
-      "ramena": 1.0,
-      "stred": 0.5,
-      "predlaktia": 0.5
-     },
-     "cue": [
-      "Prenes váhu na jednu ruku a druhú na 2–3 s odlep od zeme.",
-      "Telo drž v jednej priamke, nevytáčaj boky.",
-      "Striedaj strany rovnomerne."
-     ],
-     "chyby": [
-      "Vytáčanie panvy pri odtiahnutí ruky."
-     ],
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": [
-      "nad_hlavu"
-     ]
-    },
-    {
      "id": "stojka-11",
-     "uroven": 11,
+     "uroven": 10,
      "nazov": "Kop do stojky s dochytením o stenu",
      "meranie": "opakovania",
      "pohyb": "kop-do-stojky",
@@ -773,6 +748,36 @@
      ],
      "chyby": [
       "Príliš silný kop a náraz do steny."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [
+      "nad_hlavu"
+     ]
+    },
+    {
+     "id": "stojka-10",
+     "uroven": 11,
+     "nazov": "Stojka bruchom k stene s odtiahnutím ruky",
+     "meranie": "opakovania",
+     "pohyb": "stojka-jedna-ruka",
+     "cielMin": 5,
+     "cielMax": 10,
+     "naradie": [
+      "stena"
+     ],
+     "partie": {
+      "ramena": 1.0,
+      "stred": 0.5,
+      "predlaktia": 0.5
+     },
+     "cue": [
+      "Prenes váhu na jednu ruku a druhú na 2–3 s odlep od zeme.",
+      "Telo drž v jednej priamke, nevytáčaj boky.",
+      "Striedaj strany rovnomerne."
+     ],
+     "chyby": [
+      "Vytáčanie panvy pri odtiahnutí ruky."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -853,8 +858,33 @@
      ]
     },
     {
-     "id": "muscleup-2",
+     "id": "muscleup-5",
      "uroven": 2,
+     "nazov": "Prechod naprázdno na zemi",
+     "meranie": "opakovania",
+     "pohyb": "muscleup-zem",
+     "cielMin": 6,
+     "cielMax": 10,
+     "naradie": [
+      "podlozka"
+     ],
+     "cue": [
+      "V kľaku imituj pohyb: ruky od čela ťahaj k bokom a preklop zápästia dopredu.",
+      "Lakte idú spred tela dozadu popri rebrách.",
+      "Pohyb je jeden plynulý oblúk, nie dva kroky."
+     ],
+     "chyby": [
+      "Lakte utekajú do strán.",
+      "Zápästia sa nepreklopia."
+     ],
+     "partie": {},
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": []
+    },
+    {
+     "id": "muscleup-2",
+     "uroven": 3,
      "nazov": "Falošný úchop – australský príťah",
      "meranie": "opakovania",
      "pohyb": "australsky-pritah",
@@ -888,7 +918,7 @@
     },
     {
      "id": "muscleup-3",
-     "uroven": 3,
+     "uroven": 4,
      "nazov": "Falošný úchop – plný príťah",
      "meranie": "opakovania",
      "pohyb": "pritah",
@@ -921,7 +951,7 @@
     },
     {
      "id": "muscleup-4",
-     "uroven": 4,
+     "uroven": 5,
      "nazov": "Príťah hrudníkom k hrazde",
      "meranie": "opakovania",
      "pohyb": "pritah-hrudnik",
@@ -953,57 +983,24 @@
      ]
     },
     {
-     "id": "muscleup-5",
-     "uroven": 5,
-     "nazov": "Prechod naprázdno na zemi",
-     "meranie": "opakovania",
-     "pohyb": "muscleup-zem",
-     "cielMin": 6,
-     "cielMax": 10,
-     "naradie": [
-      "podlozka"
-     ],
-     "cue": [
-      "V kľaku imituj pohyb: ruky od čela ťahaj k bokom a preklop zápästia dopredu.",
-      "Lakte idú spred tela dozadu popri rebrách.",
-      "Pohyb je jeden plynulý oblúk, nie dva kroky."
-     ],
-     "chyby": [
-      "Lakte utekajú do strán.",
-      "Zápästia sa nepreklopia."
-     ],
-     "partie": {
-      "chrbat": 1.0,
-      "biceps": 0.5,
-      "predlaktia": 0.5
-     },
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": [
-      "rameno_zataz",
-      "tlak_brucho",
-      "vis"
-     ]
-    },
-    {
      "id": "muscleup-6",
      "uroven": 6,
-     "nazov": "Explozívny príťah k spodným rebrám",
+     "nazov": "Výbušný príťah hrudníkom k hrazde vo falošnom úchope",
      "meranie": "opakovania",
-     "pohyb": "pritah-k-pasu",
+     "pohyb": "pritah-hrudnik",
      "cielMin": 3,
      "cielMax": 5,
      "naradie": [
       "hrazda"
      ],
      "cue": [
-      "Najvyšší bod ťahu: hrazda pri spodných rebrách.",
-      "Predstav si, že hrazdu tlačíš dole k pásu.",
-      "Každé opakovanie maximálne výbušne, dlhá pauza medzi nimi."
+      "Falošný úchop, z úplného visu ťahaj výbušne, kým sa hrazda nedotkne hornej časti hrudníka.",
+      "Lakte veď pred telom a dole, nie do strán.",
+      "Každé opakovanie naplno, medzi nimi krátka pauza vo vise."
      ],
      "chyby": [
-      "Ťah do polovice a domotanie kipom.",
-      "Povolený stred tela."
+      "Strata falošného úchopu v hornej polohe.",
+      "Kip nohami namiesto výbušnosti z chrbta."
      ],
      "partie": {
       "chrbat": 1.0,
@@ -1030,13 +1027,13 @@
       "stolicka"
      ],
      "cue": [
-      "Dve pevné stoličky operadlami k sebe, dlane na operadlách.",
+      "Dve pevné stoličky sedadlami k sebe (alebo nízke bradlá), dlane na okrajoch sedadiel.",
       "Vytlač sa do podporu s vystretými rukami, ramená od uší.",
-      "Precíť preklopené zápästia – rovnaká pozícia ako nad hrazdou."
+      "Precíť preklopené zápästia – rovnaká pozícia ako nad hrazdou. Nikdy sa neopieraj o operadlá – stolička sa prevráti."
      ],
      "chyby": [
       "Vyhrbené ramená pri ušiach.",
-      "Nestabilné stoličky – najprv ich zapri o stenu."
+      "Nestabilné stoličky – zapri ich o stenu alebo použi bradlá."
      ],
      "partie": {
       "triceps": 1.0,
@@ -1054,21 +1051,22 @@
     {
      "id": "muscleup-8",
      "uroven": 8,
-     "nazov": "Príťah k pásu s výdržou hore",
+     "nazov": "Výbušný príťah k hrudnej kosti",
      "meranie": "opakovania",
      "pohyb": "pritah-k-pasu",
-     "cielMin": 2,
-     "cielMax": 4,
+     "cielMin": 3,
+     "cielMax": 5,
      "naradie": [
       "hrazda"
      ],
      "cue": [
-      "Explozívny príťah čo najvyššie a 2 sekundy drž najvyšší bod.",
-      "Falošný úchop po celý čas.",
+      "Falošný úchop, z úplného visu ťahaj výbušne tak vysoko, aby sa hrazda dotkla hrudnej kosti.",
+      "Na vrchole tlač lakte dozadu a hrudník nad hrazdu – žiadna výdrž, len rýchlosť.",
       "Toto je posledný krok pred pevnou hrazdou – ďalej treba priestor nad ňou."
      ],
      "chyby": [
-      "Výdrž s bradou namiesto hrudníka pri hrazde."
+      "Príťah len po bradu alebo vrch hrudníka.",
+      "Trhanie nohami namiesto ťahu chrbtom."
      ],
      "partie": {
       "chrbat": 1.0,
@@ -1084,24 +1082,25 @@
      ]
     },
     {
-     "id": "muscleup-9",
+     "id": "muscleup-10",
      "uroven": 9,
-     "nazov": "Podpor nad hrazdou",
-     "meranie": "vydrz",
-     "pohyb": "podpor-hrazda",
-     "cielMin": 20,
-     "cielMax": 30,
+     "nazov": "Kliky v podpore na hrazde",
+     "meranie": "opakovania",
+     "pohyb": "dip-hrazda",
+     "cielMin": 5,
+     "cielMax": 8,
      "naradie": [
       "pevna_hrazda"
      ],
      "cue": [
-      "Vyskoč alebo vylez do podporu nad hrazdou, ruky vystreté.",
-      "Hrazda pri stehnách, ramená stlačené dole.",
-      "Pevná vonkajšia hrazda – dverová toto neznesie."
+      "Vyskoč do podporu nad hrazdou, ruky vystreté; z podporu sa spusti po hrudník k hrazde a vytlač späť.",
+      "Lakte veď dozadu popri tele.",
+      "Toto je tlaková polovica muscle-upu."
      ],
      "chyby": [
-      "Pokrčené lakte.",
-      "Hojdanie nôh."
+      "Plytká dráha.",
+      "Lakte do strán.",
+      "Hojdanie nôh v podpore."
      ],
      "partie": {
       "triceps": 1.0,
@@ -1117,29 +1116,29 @@
      ]
     },
     {
-     "id": "muscleup-10",
+     "id": "muscleup-vyskok",
      "uroven": 10,
-     "nazov": "Kliky v podpore na hrazde",
+     "nazov": "Muscle-up s výskokom z nízkej hrazdy",
      "meranie": "opakovania",
-     "pohyb": "dip-hrazda",
-     "cielMin": 5,
-     "cielMax": 8,
+     "pohyb": "muscleup",
+     "cielMin": 3,
+     "cielMax": 6,
      "naradie": [
       "pevna_hrazda"
      ],
      "cue": [
-      "Z podporu sa spusti po hrudník k hrazde a vytlač späť.",
-      "Lakte veď dozadu popri tele.",
-      "Toto je tlaková polovica muscle-upu."
+      "Nízka pevná hrazda asi vo výške hrudníka, falošný úchop.",
+      "Odraz nohami ti pomôže len cez prechod – ťah a dotlačenie rob rukami.",
+      "Nohami pomáhaj čoraz menej, kým nie je výskok skoro zbytočný."
      ],
      "chyby": [
-      "Plytká dráha.",
-      "Lakte do strán."
+      "Celý pohyb na odraz bez ťahu rúk.",
+      "Prepadnutie lakťov dopredu pri prechode."
      ],
      "partie": {
-      "triceps": 1.0,
-      "hrudnik": 0.5,
-      "ramena": 0.5
+      "chrbat": 1.0,
+      "triceps": 0.5,
+      "predlaktia": 0.5
      },
      "jeDetsky": false,
      "zviera": null,
@@ -1180,7 +1179,8 @@
       "rameno_zataz",
       "tlak_brucho",
       "vis"
-     ]
+     ],
+     "sekundyOpakovania": 9
     },
     {
      "id": "muscleup-12",
@@ -1248,7 +1248,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 8
     },
     {
      "id": "panvove-dno-2",
@@ -1263,7 +1264,7 @@
      ],
      "partie": {},
      "cue": [
-      "Stiahni čo najsilnejšie a drž až 10 sekúnd, potom 4–5 sekúnd oddychuj.",
+      "Stiahni čo najsilnejšie a drž až 10 sekúnd, potom rovnako dlho oddychuj a úplne povoľ.",
       "Počítaj nahlas, aby si dýchala.",
       "Výdrž predlžuj postupne od 3 sekúnd."
      ],
@@ -1273,7 +1274,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 20
     },
     {
      "id": "panvove-dno-3",
@@ -1298,7 +1300,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 2
     },
     {
      "id": "panvove-dno-4",
@@ -1314,7 +1317,7 @@
      "partie": {},
      "cue": [
       "Seď vzpriamene, kolená mierne od seba.",
-      "Cíť, ako sa hrádza dvíha od stoličky. Každé stiahnutie drž 10 sekúnd.",
+      "Cíť, ako sa hrádza dvíha od stoličky. Každé stiahnutie drž až 10 sekúnd, potom rovnako dlho úplne povoľ.",
       "Na záver pridaj 10 rýchlych stiahnutí."
      ],
      "chyby": [
@@ -1323,7 +1326,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 22
     },
     {
      "id": "panvove-dno-5",
@@ -1339,7 +1343,7 @@
      "partie": {},
      "cue": [
       "Stoj na šírku bokov, váha rovnomerne na chodidlách.",
-      "Vytiahni nahor, drž 10 sekúnd a dýchaj.",
+      "Vytiahni nahor, drž až 10 sekúnd a dýchaj, potom rovnako dlho úplne povoľ.",
       "Na záver pridaj 10 rýchlych stiahnutí."
      ],
      "chyby": [
@@ -1348,7 +1352,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 22
     },
     {
      "id": "panvove-dno-6",
@@ -1457,25 +1462,25 @@
      "znacky": []
     },
     {
-     "id": "panvove-dno-10",
+     "id": "panvove-dno-pred-namahou",
      "uroven": 10,
-     "nazov": "Chôdza s jemným stiahnutím",
-     "meranie": "vydrz",
-     "pohyb": "chodza-pulz",
-     "cielMin": 20,
-     "cielMax": 60,
+     "nazov": "Stiahnutie pred námahou, inak voľne",
+     "meranie": "opakovania",
+     "pohyb": "dvihanie-bremena",
+     "cielMin": 5,
+     "cielMax": 10,
      "naradie": [
       "ziadne"
      ],
      "partie": {},
      "cue": [
-      "Počas chôdze drž jemné stiahnutie, asi tretinu až polovicu sily.",
-      "Dýchaj normálne.",
-      "Pri únave povoľ a zopakuj."
+      "Stiahni tesne pred námahou – zdvihnutie tašky či dieťaťa, kašeľ, keď ti dieťa skočí do náručia.",
+      "Drž len počas námahy a s výdychom, potom úplne povoľ.",
+      "Medzi námahami nechaj dno voľné – neustále držanie ho preťažuje a môže ťažkosti zhoršiť."
      ],
      "chyby": [
-      "Plná sila počas celej chôdze.",
-      "Zadržaný dych."
+      "Držanie stiahnutia celý deň alebo počas celej chôdze.",
+      "Zadržaný dych pri námahe."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -1523,13 +1528,13 @@
     {
      "id": "kliky-2",
      "uroven": 2,
-     "nazov": "Kliky o operadlo stoličky",
+     "nazov": "Kliky o kuchynskú linku alebo stôl",
      "meranie": "opakovania",
      "pohyb": "klik-operadlo",
      "cielMin": 8,
      "cielMax": 15,
      "naradie": [
-      "stolicka"
+      "ziadne"
      ],
      "partie": {
       "hrudnik": 1.0,
@@ -1537,8 +1542,8 @@
       "ramena": 0.5
      },
      "cue": [
-      "Stoličku opri o stenu, aby sa nešmýkala.",
-      "Ruky na šírku ramien na hornej hrane operadla.",
+      "Ruky na šírku ramien na hranu pevnej kuchynskej linky alebo ťažkého stola.",
+      "Operadlo stoličky nepoužívaj – stolička sa pod tlakom prevráti.",
       "Panvu drž v línii s trupom, nevystrkuj ju hore."
      ],
      "chyby": [
@@ -1631,7 +1636,9 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "tlak_brucho"
+     ]
     },
     {
      "id": "kliky-6",
@@ -1659,7 +1666,9 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "tlak_brucho"
+     ]
     },
     {
      "id": "kliky-7",
@@ -1688,14 +1697,16 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "tlak_brucho"
+     ]
     },
     {
      "id": "kliky-8",
      "uroven": 8,
-     "nazov": "Hlboké kliky s dlaňami na dvoch stoličkách",
+     "nazov": "Hlboké kliky na rukovätiach jednoručiek / knihách s nohami na stoličke",
      "meranie": "opakovania",
-     "pohyb": "klik-hlboky",
+     "pohyb": "klik-nohy-vyssie",
      "cielMin": 5,
      "cielMax": 10,
      "naradie": [
@@ -1707,17 +1718,20 @@
       "ramena": 0.5
      },
      "cue": [
-      "Postav dve stabilné stoličky na šírku ramien a opri o ne dlane.",
-      "Hrudník spusti pod úroveň dlaní.",
+      "Dlane polož na rukoväti jednoručiek alebo na dve rovnako vysoké stabilné knihy, špičky na stoličku.",
+      "Hrudník spusti pod úroveň dlaní, panvu drž podsadenú.",
       "Do maximálnej hĺbky choď postupne, nie hneď v prvej sérii."
      ],
      "chyby": [
-      "Nestabilné stoličky.",
+      "Kotúľajúce sa jednoručky – použi šesťhranné alebo knihy.",
       "Prudké klesanie do krajného natiahnutia."
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "rameno_zataz",
+      "tlak_brucho"
+     ]
     },
     {
      "id": "kliky-9",
@@ -1746,8 +1760,10 @@
      "jeDetsky": false,
      "zviera": null,
      "znacky": [
+      "rameno_zataz",
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "kliky-10",
@@ -1777,8 +1793,11 @@
      "jeDetsky": false,
      "zviera": null,
      "znacky": [
+      "rameno_zataz",
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true,
+     "sekundyOpakovania": 8
     },
     {
      "id": "kliky-11",
@@ -1807,8 +1826,10 @@
      "jeDetsky": false,
      "zviera": null,
      "znacky": [
+      "rameno_zataz",
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "kliky-12",
@@ -1838,8 +1859,10 @@
      "jeDetsky": false,
      "zviera": null,
      "znacky": [
+      "rameno_zataz",
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     }
    ]
   },
@@ -1972,7 +1995,8 @@
      "zviera": null,
      "znacky": [
       "nad_hlavu"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "tlak-nad-hlavu-5",
@@ -2004,7 +2028,8 @@
      "zviera": null,
      "znacky": [
       "nad_hlavu"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "tlak-nad-hlavu-6",
@@ -2040,6 +2065,99 @@
    ]
   },
   {
+   "id": "upazovanie",
+   "nazov": "Upažovanie s jednoručkami",
+   "popis": "Bočná časť ramien. Doplnok k tlakom, ktorý tlak nad hlavu nepokryje.",
+   "skupina": "tlak",
+   "jeZrucnost": false,
+   "poradie": 65,
+   "cviky": [
+    {
+     "id": "upazovanie-1",
+     "uroven": 1,
+     "nazov": "Upažovanie v sede",
+     "meranie": "opakovania",
+     "pohyb": "upazovanie",
+     "cielMin": 10,
+     "cielMax": 15,
+     "naradie": [
+      "jednorucky",
+      "stolicka"
+     ],
+     "partie": {
+      "ramena": 1.0
+     },
+     "cue": [
+      "Seď vzpriamene, ľahké jednoručky pri bokoch.",
+      "Dvíhaj ruky do strán po výšku ramien, lakte mierne pokrčené.",
+      "Ramená nekrč k ušiam."
+     ],
+     "chyby": [
+      "Príliš ťažké jednoručky a švih.",
+      "Krčenie ramien."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": []
+    },
+    {
+     "id": "upazovanie-2",
+     "uroven": 2,
+     "nazov": "Upažovanie v stoji",
+     "meranie": "opakovania",
+     "pohyb": "upazovanie",
+     "cielMin": 10,
+     "cielMax": 20,
+     "naradie": [
+      "jednorucky"
+     ],
+     "partie": {
+      "ramena": 1.0
+     },
+     "cue": [
+      "Stoj na šírku bokov, brucho spevni.",
+      "Ruky veď do strán a mierne dopredu, po výšku ramien.",
+      "Dole spúšťaj pomalšie než hore."
+     ],
+     "chyby": [
+      "Odraz kolenami a trupom.",
+      "Dvíhanie nad úroveň ramien so zdvihnutými ramenami."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": []
+    },
+    {
+     "id": "upazovanie-3",
+     "uroven": 3,
+     "nazov": "Upažovanie s pauzou hore",
+     "meranie": "opakovania",
+     "pohyb": "upazovanie",
+     "cielMin": 8,
+     "cielMax": 15,
+     "naradie": [
+      "jednorucky"
+     ],
+     "partie": {
+      "ramena": 1.0
+     },
+     "cue": [
+      "V hornej polohe zastav na 2 sekundy.",
+      "Lakte mierne pokrčené, palce nesmerujú dole.",
+      "Radšej ľahšia váha a čistý pohyb."
+     ],
+     "chyby": [
+      "Skrátená pauza.",
+      "Vytočenie palcov nadol (tlak v ramene)."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [],
+     "sekundyOpakovania": 5
+    }
+   ]
+  },
+  {
    "id": "kliky-do-stojky",
    "nazov": "Kliky do stojky",
    "popis": "Od klikov v predklone k tlaku vlastnej váhy nad hlavou. Hlavný silový cvik pre stojku.",
@@ -2064,7 +2182,7 @@
       "stred": 0.5
      },
      "cue": [
-      "Postav sa do psíka hlavou dole, ruky pod ramenami.",
+      "Postav sa do psíka hlavou dole, ruky pred ramenami, tlač zem od seba, uši medzi ramenami.",
       "Spúšťaj temeno k zemi medzi dlane.",
       "Lakte veď dozadu, nie do strán."
      ],
@@ -2233,7 +2351,8 @@
      "znacky": [
       "nad_hlavu",
       "tlak_brucho"
-     ]
+     ],
+     "sekundyOpakovania": 9
     },
     {
      "id": "kliky-do-stojky-7",
@@ -2366,7 +2485,8 @@
      "zviera": null,
      "znacky": [
       "rameno_zataz"
-     ]
+     ],
+     "sekundyOpakovania": 6
     },
     {
      "id": "dipy-4",
@@ -2458,42 +2578,12 @@
      "zviera": null,
      "znacky": [
       "rameno_zataz"
-     ]
-    },
-    {
-     "id": "dipy-7",
-     "uroven": 7,
-     "nazov": "Dipy so záťažou",
-     "meranie": "opakovania",
-     "pohyb": "dip-zataz",
-     "cielMin": 5,
-     "cielMax": 10,
-     "naradie": [
-      "bradla",
-      "jednorucky"
      ],
-     "partie": {
-      "hrudnik": 1.0,
-      "triceps": 1.0,
-      "ramena": 0.5
-     },
-     "cue": [
-      "Jednoručku drž medzi stehnami alebo chodidlami.",
-      "Začni ľahko - záťaž pridávaj po 2,5 kg.",
-      "Technika ako pri dipoch bez záťaže."
-     ],
-     "chyby": [
-      "Záťaž, pri ktorej sa skracuje rozsah."
-     ],
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": [
-      "rameno_zataz"
-     ]
+     "sekundyOpakovania": 6
     },
     {
      "id": "dipy-8",
-     "uroven": 8,
+     "uroven": 7,
      "nazov": "Vzpor na kruhoch",
      "meranie": "vydrz",
      "pohyb": "vzpor-kruhy",
@@ -2515,6 +2605,37 @@
      "chyby": [
       "Kruhy ďaleko od tela.",
       "Ohnuté lakte."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [
+      "rameno_zataz"
+     ]
+    },
+    {
+     "id": "dipy-7",
+     "uroven": 8,
+     "nazov": "Dipy so záťažou",
+     "meranie": "opakovania",
+     "pohyb": "dip-zataz",
+     "cielMin": 5,
+     "cielMax": 10,
+     "naradie": [
+      "bradla",
+      "jednorucky"
+     ],
+     "partie": {
+      "hrudnik": 1.0,
+      "triceps": 1.0,
+      "ramena": 0.5
+     },
+     "cue": [
+      "Jednoručku drž medzi stehnami alebo chodidlami.",
+      "Začni ľahko - záťaž pridávaj po 2,5 kg.",
+      "Technika ako pri dipoch bez záťaže."
+     ],
+     "chyby": [
+      "Záťaž, pri ktorej sa skracuje rozsah."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -2557,7 +2678,7 @@
   {
    "id": "pritahy",
    "nazov": "Príťahy",
-   "popis": "Hlavný ťahový vzor. Od australských príťahov po plné a jednostranné varianty.",
+   "popis": "Hlavný ťahový vzor. Od škapulárnych a austrálskych príťahov po príťahy so záťažou a vysoké príťahy k hrudníku.",
    "skupina": "tah",
    "jeZrucnost": false,
    "poradie": 80,
@@ -2713,7 +2834,8 @@
      "znacky": [
       "tlak_brucho",
       "vis"
-     ]
+     ],
+     "sekundyOpakovania": 8
     },
     {
      "id": "pritahy-6",
@@ -2829,7 +2951,7 @@
      "cue": [
       "Ruky daj asi o dlaň širšie, než sú ramená.",
       "Lakte veď do strán a nadol.",
-      "Cieľ je šírka chrbta, nie maximálna výška."
+      "Ťahaj, kým brada nie je nad hrazdou, a spúšťaj sa do úplného visu."
      ],
      "chyby": [
       "Príliš široký úchop, ktorý skracuje dráhu."
@@ -2972,7 +3094,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "veslovanie-3",
@@ -3029,7 +3152,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "veslovanie-5",
@@ -3053,7 +3177,7 @@
       "V hornej polohe zadrž na sekundu."
      ],
      "chyby": [
-      "Ťah k bokom – vtedy cvik prestáva cieliť šírku chrbta."
+      "Lakte od tela cielia vrch chrbta a zadné delty; ťah k bokom cieli široký sval chrbta – tu chceme to prvé."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -3081,8 +3205,8 @@
       "podlozka"
      ],
      "partie": {
-      "ramena": 1.0,
-      "chrbat": 0.5
+      "chrbat": 0.5,
+      "zadok": 0.5
      },
      "cue": [
       "Ľahni si na brucho, ruky vystri dopredu.",
@@ -3204,7 +3328,9 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "vis"
+     ]
     }
    ]
   },
@@ -3249,7 +3375,7 @@
     {
      "id": "vis-2",
      "uroven": 2,
-     "nazov": "Mŕtvy vis obojruč",
+     "nazov": "Mŕtvy (pasívny) vis obojruč",
      "meranie": "vydrz",
      "pohyb": "vis",
      "cielMin": 10,
@@ -3264,11 +3390,12 @@
      },
      "cue": [
       "Chyť hrazdu nadhmatom na šírku ramien.",
-      "Nechaj telo visieť, ale ramená drž zapnuté.",
+      "Nechaj telo voľne visieť, ramená sa môžu posunúť k ušiam.",
       "Dýchaj plynulo, nezatínaj zuby."
      ],
      "chyby": [
-      "Úplne uvoľnené ramená pri ušiach."
+      "Prudký zoskok do visu namiesto pokojného zavesenia.",
+      "Vis cez bolesť v ramene."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -3424,7 +3551,104 @@
      "zviera": null,
      "znacky": [
       "vis"
-     ]
+     ],
+     "jednostranny": true
+    }
+   ]
+  },
+  {
+   "id": "biceps",
+   "nazov": "Biceps s jednoručkami",
+   "popis": "Izolovaný zdvih na biceps. Doplnok k príťahom, keď chceš biceps navyše.",
+   "skupina": "tah",
+   "jeZrucnost": false,
+   "poradie": 115,
+   "cviky": [
+    {
+     "id": "biceps-1",
+     "uroven": 1,
+     "nazov": "Bicepsový zdvih s jednoručkami",
+     "meranie": "opakovania",
+     "pohyb": "biceps-zdvih",
+     "cielMin": 8,
+     "cielMax": 15,
+     "naradie": [
+      "jednorucky"
+     ],
+     "partie": {
+      "biceps": 1.0,
+      "predlaktia": 0.5
+     },
+     "cue": [
+      "Jednoručky drž dlaňami dopredu, lakte pri tele.",
+      "Dvíhaj bez švihu trupom, hore stlač biceps.",
+      "Dole nechaj ruky úplne vystrieť."
+     ],
+     "chyby": [
+      "Švihanie trupom.",
+      "Lakte utekajú dopredu."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": []
+    },
+    {
+     "id": "biceps-2",
+     "uroven": 2,
+     "nazov": "Bicepsový zdvih s pomalým spúšťaním",
+     "meranie": "opakovania",
+     "pohyb": "biceps-zdvih",
+     "cielMin": 6,
+     "cielMax": 12,
+     "naradie": [
+      "jednorucky"
+     ],
+     "partie": {
+      "biceps": 1.0,
+      "predlaktia": 0.5
+     },
+     "cue": [
+      "Hore zdvihni plynule, dole spúšťaj asi 3 sekundy.",
+      "Lakte drž pri tele po celý čas.",
+      "Váhu vyber tak, aby si spúšťanie vždy ukontroloval."
+     ],
+     "chyby": [
+      "Spúšťanie sa skracuje s únavou."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [],
+     "sekundyOpakovania": 5
+    },
+    {
+     "id": "biceps-3",
+     "uroven": 3,
+     "nazov": "Bicepsový zdvih v predklone o stoličku",
+     "meranie": "opakovania",
+     "pohyb": "biceps-zdvih",
+     "cielMin": 8,
+     "cielMax": 12,
+     "naradie": [
+      "jednorucky",
+      "stolicka"
+     ],
+     "partie": {
+      "biceps": 1.0,
+      "predlaktia": 0.5
+     },
+     "cue": [
+      "Rameno opri o operadlo alebo stehno tak, aby lakeť ostal pred telom.",
+      "Dvíhaj len z lakťa, rameno sa nehýbe.",
+      "Dole úplne vystri ruku – tu je biceps najviac natiahnutý."
+     ],
+     "chyby": [
+      "Nedokončené vystretie dole.",
+      "Pomáhanie si ramenom."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [],
+     "jednostranny": true
     }
    ]
   },
@@ -3461,7 +3685,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "predlaktia-2",
@@ -3488,7 +3713,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "predlaktia-3",
@@ -3514,7 +3740,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "predlaktia-4",
@@ -3540,7 +3767,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "predlaktia-5",
@@ -3566,7 +3794,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "predlaktia-6",
@@ -3600,10 +3829,10 @@
      "id": "predlaktia-7",
      "uroven": 7,
      "nazov": "Farmárska chôdza s dvoma jednoručkami",
-     "meranie": "vzdialenost",
+     "meranie": "vydrz",
      "pohyb": "farmar",
-     "cielMin": 20,
-     "cielMax": 40,
+     "cielMin": 30,
+     "cielMax": 60,
      "naradie": [
       "jednorucky"
      ],
@@ -3614,14 +3843,47 @@
      "cue": [
       "Zdvihni najťažšie jednoručky, aké udržíš, a kráčaj.",
       "Ramená stiahni dozadu a nadol, hrudník vystri.",
-      "Kráčaj plynulo, nie prudkými krokmi."
+      "Kráčaj po byte plynulo tam a späť, nie prudkými krokmi."
      ],
      "chyby": [
       "Guľatý chrbát a predsunuté ramená."
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "tlak_brucho"
+     ]
+    },
+    {
+     "id": "predlaktia-kufrik",
+     "uroven": 8,
+     "nazov": "Kufríková chôdza s jednou jednoručkou",
+     "meranie": "vydrz",
+     "pohyb": "farmar",
+     "cielMin": 20,
+     "cielMax": 40,
+     "naradie": [
+      "jednorucky"
+     ],
+     "partie": {
+      "predlaktia": 1.0,
+      "stred": 1.0
+     },
+     "cue": [
+      "Ťažkú jednoručku drž v jednej ruke ako kufrík, druhá ruka voľne.",
+      "Trup drž vzpriamene – nenakláňaj sa k jednoručke ani od nej.",
+      "Kráčaj pomaly tam a späť, potom vymeň ruku."
+     ],
+     "chyby": [
+      "Úklon trupu na stranu záťaže.",
+      "Zdvihnuté rameno na strane jednoručky."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [
+      "tlak_brucho"
+     ],
+     "jednostranny": true
     }
    ]
   },
@@ -3743,13 +4005,13 @@
      "znacky": []
     },
     {
-     "id": "drep-5",
+     "id": "drep-pauza",
      "uroven": 5,
-     "nazov": "Výdrž v hlbokom drepe",
-     "meranie": "vydrz",
-     "pohyb": "hlboky-drep-vydrz",
-     "cielMin": 30,
-     "cielMax": 60,
+     "nazov": "Hlboký drep s pauzou dole 3 s",
+     "meranie": "opakovania",
+     "pohyb": "drep-hlboky",
+     "cielMin": 6,
+     "cielMax": 12,
      "naradie": [
       "ziadne"
      ],
@@ -3758,16 +4020,18 @@
       "zadok": 0.5
      },
      "cue": [
-      "Zostaň v najhlbšej polohe a uvoľni sa v nej.",
-      "Lakte opri o vnútro kolien a tlač ich von.",
-      "Dýchaj pokojne, chrbát drž čo najrovnejší."
+      "Klesaj do najhlbšieho drepu s pätami na zemi.",
+      "Dole zastav na 3 sekundy bez povolenia napätia – neodpočívaj na kolenách.",
+      "Z pauzy sa vytlač hore bez odrazu."
      ],
      "chyby": [
-      "Zaťatie a zadržiavanie dychu."
+      "Skrátená pauza a odraz zo spodnej polohy.",
+      "Guľatenie drieku dole."
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 6
     },
     {
      "id": "drep-6",
@@ -3821,7 +4085,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "drep-8",
@@ -3849,7 +4114,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "drep-9",
@@ -3878,7 +4144,8 @@
      "zviera": null,
      "znacky": [
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "drep-10",
@@ -3907,7 +4174,8 @@
      "zviera": null,
      "znacky": [
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "drep-11",
@@ -3937,7 +4205,8 @@
      "zviera": null,
      "znacky": [
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     }
    ]
   },
@@ -3974,7 +4243,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypady-2",
@@ -4001,7 +4271,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypady-3",
@@ -4028,7 +4299,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypady-4",
@@ -4056,7 +4328,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypady-5",
@@ -4084,7 +4357,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypady-6",
@@ -4112,7 +4386,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     }
    ]
   },
@@ -4125,27 +4400,28 @@
    "poradie": 150,
    "cviky": [
     {
-     "id": "sldl-1",
+     "id": "sldl-predklon",
      "uroven": 1,
-     "nazov": "Bocian – stoj na jednej nohe",
-     "meranie": "vydrz",
-     "pohyb": "bocian",
-     "cielMin": 30,
-     "cielMax": 45,
+     "nazov": "Predklon v bokoch (palica na chrbte)",
+     "meranie": "opakovania",
+     "pohyb": "predklon-bokov",
+     "cielMin": 10,
+     "cielMax": 15,
      "naradie": [
       "ziadne"
      ],
      "partie": {
-      "zadok": 0.5,
-      "hamstringy": 0.5
+      "hamstringy": 0.5,
+      "zadok": 0.5
      },
      "cue": [
-      "Stoj na jednej nohe, druhú zdvihni do pravého uhla.",
-      "Panvu drž vodorovne, nenechaj ju klesnúť.",
-      "Pohľad upri na pevný bod pred sebou."
+      "Palicu alebo metlu drž na chrbte – dotýka sa hlavy, lopatiek aj krížov. Bez palice ruky kĺžu po stehnách.",
+      "Panvu posúvaj dozadu, kolená len mierne pokrčené, palica sa nesmie odlepiť.",
+      "Klesaj, kým cítiš ťah v zadných stehnách, potom sa vzpriam zovretím zadku."
      ],
      "chyby": [
-      "Klesnutá panva na strane zdvihnutej nohy."
+      "Guľatý chrbát – palica sa odlepí od krížov.",
+      "Drep namiesto predklonu."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -4163,8 +4439,8 @@
       "stena"
      ],
      "partie": {
-      "hamstringy": 1.0,
-      "zadok": 1.0,
+      "hamstringy": 0.5,
+      "zadok": 0.5,
       "chrbat": 0.5
      },
      "cue": [
@@ -4233,7 +4509,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "sldl-5",
@@ -4262,7 +4539,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "sldl-6",
@@ -4290,7 +4568,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     }
    ]
   },
@@ -4357,35 +4636,8 @@
      "znacky": []
     },
     {
-     "id": "most-3",
-     "uroven": 3,
-     "nazov": "Most na jednej nohe",
-     "meranie": "opakovania",
-     "pohyb": "most-jednonoz",
-     "cielMin": 8,
-     "cielMax": 12,
-     "naradie": [
-      "podlozka"
-     ],
-     "partie": {
-      "zadok": 1.0,
-      "hamstringy": 0.5
-     },
-     "cue": [
-      "Jednu nohu zdvihni a vystri.",
-      "Panvu drž vodorovne, nenechaj ju klesnúť na voľnú stranu.",
-      "Pracuj cez pätu opornej nohy."
-     ],
-     "chyby": [
-      "Naklonená panva."
-     ],
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": []
-    },
-    {
      "id": "most-4",
-     "uroven": 4,
+     "uroven": 3,
      "nazov": "Hip thrust s lopatkami o stoličku",
      "meranie": "opakovania",
      "pohyb": "hip-thrust",
@@ -4412,6 +4664,34 @@
      "znacky": []
     },
     {
+     "id": "most-3",
+     "uroven": 4,
+     "nazov": "Most na jednej nohe",
+     "meranie": "opakovania",
+     "pohyb": "most-jednonoz",
+     "cielMin": 8,
+     "cielMax": 12,
+     "naradie": [
+      "podlozka"
+     ],
+     "partie": {
+      "zadok": 1.0,
+      "hamstringy": 0.5
+     },
+     "cue": [
+      "Jednu nohu zdvihni a vystri.",
+      "Panvu drž vodorovne, nenechaj ju klesnúť na voľnú stranu.",
+      "Pracuj cez pätu opornej nohy."
+     ],
+     "chyby": [
+      "Naklonená panva."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [],
+     "jednostranny": true
+    },
+    {
      "id": "most-5",
      "uroven": 5,
      "nazov": "Hip thrust s jednoručkou na panve",
@@ -4434,6 +4714,63 @@
      ],
      "chyby": [
       "Nestabilne položená záťaž."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": []
+    },
+    {
+     "id": "most-hip-thrust-jednonoz",
+     "uroven": 6,
+     "nazov": "Hip thrust na jednej nohe",
+     "meranie": "opakovania",
+     "pohyb": "hip-thrust",
+     "cielMin": 8,
+     "cielMax": 12,
+     "naradie": [
+      "stolicka"
+     ],
+     "partie": {
+      "zadok": 1.0,
+      "hamstringy": 0.5
+     },
+     "cue": [
+      "Lopatky opri o hranu sedadla, jednu nohu zdvihni.",
+      "Vytlač panvu cez pätu opornej nohy do vodorovnej polohy.",
+      "Panvu drž vodorovne, nenechaj ju klesnúť na voľnú stranu."
+     ],
+     "chyby": [
+      "Naklonená panva.",
+      "Prehnutý driek v hornej polohe."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [],
+     "jednostranny": true
+    },
+    {
+     "id": "most-zhyb-uterak",
+     "uroven": 7,
+     "nazov": "Zhyb kolien na uteráku v moste",
+     "meranie": "opakovania",
+     "pohyb": "most",
+     "cielMin": 6,
+     "cielMax": 12,
+     "naradie": [
+      "podlozka"
+     ],
+     "partie": {
+      "hamstringy": 1.0,
+      "zadok": 0.5
+     },
+     "cue": [
+      "Ľahni si na chrbát, päty polož na uterák na hladkej podlahe a zdvihni panvu do mostu.",
+      "Pomaly vysúvaj päty dopredu, panva ostáva hore, potom ich pritiahni späť k zadku.",
+      "Ak to nejde, vráť sa hore s položenou panvou a pomaly vysúvaj len smerom von."
+     ],
+     "chyby": [
+      "Panva padá k zemi pri vysúvaní.",
+      "Prehnutý driek namiesto práce zadných stehien."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -4526,7 +4863,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "sekundyOpakovania": 5
     },
     {
      "id": "vypony-4",
@@ -4552,7 +4890,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypony-5",
@@ -4578,7 +4917,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "vypony-6",
@@ -4605,7 +4945,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     }
    ]
   },
@@ -4635,7 +4976,8 @@
      "cue": [
       "Poskakuj nízko, kolená takmer nekrč.",
       "Kontakt so zemou drž čo najkratší.",
-      "Členky pracujú ako pružiny."
+      "Členky pracujú ako pružiny.",
+      "Rátaj dotyky so zemou: radšej menej kvalitných než veľa unavených."
      ],
      "chyby": [
       "Hlboké krčenie kolien – to už nie je reaktívny cvik."
@@ -4664,7 +5006,8 @@
      "cue": [
       "Predstav si čiaru a preskakuj ju tam a späť.",
       "Dopadaj mäkko na prednú časť chodidiel.",
-      "Drž rovnaký rytmus."
+      "Drž rovnaký rytmus.",
+      "Rátaj dotyky so zemou: radšej menej kvalitných než veľa unavených."
      ],
      "chyby": [
       "Tvrdý dopad na päty."
@@ -4702,7 +5045,8 @@
      "zviera": null,
      "znacky": [
       "skok"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "poskoky-4",
@@ -4731,7 +5075,8 @@
      "zviera": null,
      "znacky": [
       "skok"
-     ]
+     ],
+     "jednostranny": true
     },
     {
      "id": "poskoky-5",
@@ -4761,7 +5106,8 @@
      "zviera": null,
      "znacky": [
       "skok"
-     ]
+     ],
+     "jednostranny": true
     }
    ]
   },
@@ -4858,8 +5204,36 @@
      ]
     },
     {
-     "id": "doska-4",
+     "id": "doska-5",
      "uroven": 4,
+     "nazov": "Bočná doska na kolenách",
+     "meranie": "vydrz",
+     "pohyb": "bocna-doska-kolena",
+     "cielMin": 30,
+     "cielMax": 45,
+     "naradie": [
+      "podlozka"
+     ],
+     "partie": {
+      "stred": 1.0,
+      "ramena": 0.5
+     },
+     "cue": [
+      "Ľahni si na bok, opri sa o predlaktie, kolená pokrč.",
+      "Zdvihni panvu do priamky od kolien po hlavu.",
+      "Rameno drž priamo nad lakťom."
+     ],
+     "chyby": [
+      "Klesnutá panva."
+     ],
+     "jeDetsky": false,
+     "zviera": null,
+     "znacky": [],
+     "jednostranny": true
+    },
+    {
+     "id": "doska-4",
+     "uroven": 5,
      "nazov": "Doska s dotykom ramien",
      "meranie": "opakovania",
      "pohyb": "doska-dotyk-ramien",
@@ -4885,33 +5259,6 @@
      "znacky": [
       "tlak_brucho"
      ]
-    },
-    {
-     "id": "doska-5",
-     "uroven": 5,
-     "nazov": "Bočná doska na kolenách",
-     "meranie": "vydrz",
-     "pohyb": "bocna-doska-kolena",
-     "cielMin": 30,
-     "cielMax": 45,
-     "naradie": [
-      "podlozka"
-     ],
-     "partie": {
-      "stred": 1.0,
-      "ramena": 0.5
-     },
-     "cue": [
-      "Ľahni si na bok, opri sa o predlaktie, kolená pokrč.",
-      "Zdvihni panvu do priamky od kolien po hlavu.",
-      "Rameno drž priamo nad lakťom."
-     ],
-     "chyby": [
-      "Klesnutá panva."
-     ],
-     "jeDetsky": false,
-     "zviera": null,
-     "znacky": []
     },
     {
      "id": "doska-6",
@@ -4940,7 +5287,8 @@
      "zviera": null,
      "znacky": [
       "tlak_brucho"
-     ]
+     ],
+     "jednostranny": true
     }
    ]
   },
@@ -4998,11 +5346,13 @@
       "Driek tlač do podložky."
      ],
      "chyby": [
-      "Ťahanie sa za krk rukami."
+      "Odlepený driek od podložky."
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "tlak_brucho"
+     ]
     },
     {
      "id": "hollow-3",
@@ -5263,7 +5613,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "stred-setrne-6",
@@ -5392,7 +5743,8 @@
      "znacky": [
       "tlak_brucho",
       "vis"
-     ]
+     ],
+     "sekundyOpakovania": 6
     },
     {
      "id": "nohy-k-hrazde-4",
@@ -5541,7 +5893,9 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [
+      "nad_hlavu"
+     ]
     },
     {
      "id": "mobilita-ramena-3",
@@ -5565,7 +5919,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "mobilita-ramena-4",
@@ -5594,7 +5949,7 @@
     {
      "id": "mobilita-ramena-5",
      "uroven": 5,
-     "nazov": "Aktívny vis na hrazde s prepnutými ramenami",
+     "nazov": "Pasívny vis – strečing",
      "meranie": "vydrz",
      "pohyb": "vis",
      "cielMin": 20,
@@ -5609,7 +5964,7 @@
       "Držanie skracuj, ak cítiš tlak vpredu v ramene."
      ],
      "chyby": [
-      "Úplne pasívne visenie na uvoľnenom kĺbe."
+      "Vis cez ostrú bolesť vpredu v ramene."
      ],
      "jeDetsky": false,
      "zviera": null,
@@ -5723,7 +6078,8 @@
      "zviera": null,
      "znacky": [
       "tlak_brucho"
-     ]
+     ],
+     "sekundyOpakovania": 5
     },
     {
      "id": "mobilita-kompresia-5",
@@ -5749,7 +6105,8 @@
      "zviera": null,
      "znacky": [
       "tlak_brucho"
-     ]
+     ],
+     "sekundyOpakovania": 7
     }
    ]
   },
@@ -5784,7 +6141,8 @@
      ],
      "jeDetsky": false,
      "zviera": null,
-     "znacky": []
+     "znacky": [],
+     "jednostranny": true
     },
     {
      "id": "mobilita-clenky-2",
@@ -6043,7 +6401,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "medveď",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-chodze-2",
@@ -6067,7 +6426,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "krab",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     },
     {
      "id": "detske-chodze-3",
@@ -6090,7 +6450,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "had",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-chodze-4",
@@ -6112,7 +6473,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "kačica",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     },
     {
      "id": "detske-chodze-5",
@@ -6135,7 +6497,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "húsenica",
-     "znacky": []
+     "znacky": [],
+     "minVek": 4
     },
     {
      "id": "detske-chodze-6",
@@ -6159,7 +6522,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "krokodíl",
-     "znacky": []
+     "znacky": [],
+     "minVek": 4
     },
     {
      "id": "detske-chodze-7",
@@ -6181,7 +6545,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "tučniak",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     },
     {
      "id": "detske-chodze-8",
@@ -6203,7 +6568,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "slon",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-chodze-9",
@@ -6227,7 +6593,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "pavúk",
-     "znacky": []
+     "znacky": [],
+     "minVek": 4
     },
     {
      "id": "detske-chodze-10",
@@ -6250,7 +6617,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "rak",
-     "znacky": []
+     "znacky": [],
+     "minVek": 4
     },
     {
      "id": "detske-chodze-11",
@@ -6272,7 +6640,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "žirafa",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     }
    ]
   },
@@ -6305,7 +6674,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "žaba",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     },
     {
      "id": "detske-skoky-2",
@@ -6328,7 +6698,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "zajac",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     },
     {
      "id": "detske-skoky-3",
@@ -6351,7 +6722,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "klokan",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-skoky-4",
@@ -6374,7 +6746,9 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "kobylka",
-     "znacky": []
+     "znacky": [],
+     "minVek": 4,
+     "jednostranny": true
     },
     {
      "id": "detske-skoky-5",
@@ -6397,7 +6771,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "delfín",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     },
     {
      "id": "detske-skoky-6",
@@ -6419,7 +6794,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "vrabec",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3
     }
    ]
   },
@@ -6451,7 +6827,9 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "bocian",
-     "znacky": []
+     "znacky": [],
+     "minVek": 3,
+     "jednostranny": true
     },
     {
      "id": "detske-vydrze-2",
@@ -6473,7 +6851,9 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "plameniak",
-     "znacky": []
+     "znacky": [],
+     "minVek": 6,
+     "jednostranny": true
     },
     {
      "id": "detske-vydrze-3",
@@ -6493,7 +6873,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "korytnačka",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-vydrze-4",
@@ -6513,7 +6894,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "mačka",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-vydrze-5",
@@ -6533,7 +6915,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "pes",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-vydrze-6",
@@ -6553,7 +6936,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "motýľ",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-vydrze-7",
@@ -6575,7 +6959,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "kobra",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     }
    ]
   },
@@ -6603,12 +6988,14 @@
       "chrbat": 0.5
      },
      "cue": [
-      "Chyť sa hrazdy oboma rukami a visíš ako opica, kým vládzeš."
+      "Chyť sa hrazdy oboma rukami a vis ako opica 3–5 sekúnd.",
+      "Rodič drží dieťa za boky, pod hrazdou je podložka. Nikdy nedvíhaj dieťa za ruky."
      ],
      "chyby": [],
      "jeDetsky": true,
      "zviera": "opica",
-     "znacky": []
+     "znacky": [],
+     "minVek": 2
     },
     {
      "id": "detske-hrazda-2",
@@ -6632,7 +7019,8 @@
      "chyby": [],
      "jeDetsky": true,
      "zviera": "lenochod",
-     "znacky": []
+     "znacky": [],
+     "minVek": 5
     }
    ]
   }

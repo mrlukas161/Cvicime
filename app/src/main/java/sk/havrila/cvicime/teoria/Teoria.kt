@@ -25,17 +25,18 @@ object Teoria {
         Clanok(
             id = "prvy-mesiac",
             emoji = "🧠",
-            titulok = "Prvý mesiac rastie nervový systém, nie sval",
+            titulok = "Prvé týždne rastie hlavne nervový systém",
             zaklad = DOKAZANE,
             perex = "Prečo ti čísla letia hore, ale zrkadlo mlčí.",
-            telo = "V prvých dvoch až štyroch týždňoch tréningu je prakticky celý nárast sily " +
-                "neurálny: mozog sa učí zapájať viac svalových vlákien naraz, rýchlejšie a v lepšom " +
-                "poradí. Merateľné zväčšenie svalu sa v štúdiách objavuje až okolo šiesteho týždňa.\n\n" +
+            telo = "V prvých týždňoch tréningu pochádza väčšina nárastu sily z nervového systému: " +
+                "mozog sa učí zapájať viac svalových vlákien naraz, rýchlejšie a v lepšom poradí. " +
+                "Sval rastie tiež — merateľné zväčšenie zachytia štúdie už po 3–4 týždňoch, len je " +
+                "spočiatku malé (a časť skorého „zväčšenia\" je opuch po nezvyklej záťaži).\n\n" +
                 "Praktický dôsledok: keď po dvoch týždňoch spravíš o štyri kliky viac, je to skutočný " +
-                "pokrok — len zatiaľ býva v nervoch, nie v centimetroch. Preto ti appka v prvom mesiaci " +
-                "ukazuje opakovania a výdrže, nie obvody. Zrkadlo príde, len neskôr než čísla.\n\n" +
-                "Najčastejší dôvod, prečo ľudia prestanú cvičiť, je práve tretí týždeň: čísla rastú, " +
-                "telo sa nemení, a človek usúdi, že „to nefunguje\". Funguje — presne v tomto poradí.",
+                "pokrok — len zatiaľ je väčšinou v nervoch, nie v centimetroch. Preto ti appka v prvom " +
+                "mesiaci ukazuje opakovania a výdrže, nie obvody. Zrkadlo príde, len neskôr než čísla.\n\n" +
+                "Keď sa teda po pár týždňoch telo v zrkadle ešte nemení, neznamená to, že tréning " +
+                "„nefunguje\". Funguje — sila ide prvá, viditeľný sval za ňou.",
         ),
         Clanok(
             id = "objem",
@@ -48,7 +49,9 @@ object Teoria {
                 "výnosom. Už ~4 série týždenne vyvolajú merateľný rast; okolo 8–12 sérií je výborné pásmo; " +
                 "nad ~18 sérií pribúda už len málo a rastie únava.\n\n" +
                 "Preto appka počíta týždenné série na každú partiu, štartuje nízko (8) a dvíha pomaly. " +
-                "Séria sa počíta ako „tvrdá\", keď je dotiahnutá blízko zlyhania — nie rozcvičkové kolo.\n\n" +
+                "Séria sa počíta ako „tvrdá\", keď je dotiahnutá blízko zlyhania — nie rozcvičkové kolo. " +
+                "Do týždenného objemu sa rátajú série zo silového bloku aj z kondičného kruhu a intenzívneho " +
+                "kruhu; rozohriatie, mobilita a zručnosti nie.\n\n" +
                 "Sila (na rozdiel od objemu svalu) reaguje viac na frekvenciu a blízkosť k maximálnej " +
                 "záťaži než na hromadenie sérií — aj preto sú v pláne ťažšie variácie, nie nekonečné opakovania.",
         ),
@@ -92,13 +95,15 @@ object Teoria {
             id = "variacie",
             emoji = "🪜",
             titulok = "Progresia = ťažšia variácia, nie viac opakovaní",
-            zaklad = DOKAZANE,
-            perex = "Kliky vyrobili rovnaký sval ako bench press. Podmienka: rovnaká tvrdosť.",
-            telo = "V priamom porovnaní (Kikuchi 2017) vyrobili kliky prakticky rovnaký prírastok " +
-                "svalu ako tlak na lavičke: prsia +18,3 % vs +19,4 %, triceps +9,5 % vs +10,3 %. " +
-                "Rozhodujúca nebola pomôcka, ale blízkosť k zlyhaniu.\n\n" +
-                "Háčik vlastnej váhy: keď zvládneš 25 klikov, ďalšie opakovania už budujú skôr " +
-                "vytrvalosť než silu a sval. Riešenie je posunúť sa na ťažšiu variáciu — preto je celá " +
+            zaklad = ZMIESANE,
+            perex = "Kliky vyrobili podobný sval ako ľahší bench press. Podmienka: rovnaká tvrdosť.",
+            telo = "V priamom porovnaní (Kikuchi 2017) vyrobili kliky podobný prírastok svalu ako " +
+                "tlak na lavičke: prsia +18,3 % vs +19,4 %, triceps +9,5 % vs +10,3 %. Pozor: bench " +
+                "sa tam robil s ľahkou váhou (~40 % maxima) a do zlyhania, takže to neznamená, že kliky " +
+                "nahradia ťažký bench. Rozhodujúca nebola pomôcka, ale blízkosť k zlyhaniu.\n\n" +
+                "Háčik vlastnej váhy: sval rastie aj pri 30 a viac opakovaniach, ak ideš blízko " +
+                "zlyhania — séria je ale dlhá, nepríjemná a maximálnu silu buduje slabšie. Praktickejšie " +
+                "je posunúť sa na ťažšiu variáciu s menej opakovaniami — preto je celá " +
                 "knižnica postavená ako rebríky stupňov a appka ťa posúva hore, keď splníš horný cieľ " +
                 "opakovaní so zálohou.\n\n" +
                 "Platí to aj naopak: keď stupeň nejde, klesnúť o stupeň nižšie nie je hanba, je to " +
@@ -107,15 +112,15 @@ object Teoria {
         Clanok(
             id = "rozsah",
             emoji = "🤸",
-            titulok = "Plný rozsah pohybu nahrádza strečing",
-            zaklad = DOKAZANE,
+            titulok = "Plný rozsah pohybu je aj tréning pohyblivosti",
+            zaklad = ZMIESANE,
             perex = "Hlboký drep je zároveň tréning pohyblivosti.",
-            telo = "Silový tréning vykonávaný cez plný rozsah pohybu zväčšuje pohyblivosť rovnako " +
-                "ako statický strečing — a k tomu pridáva silu (meta-analýza Wolf 2023, potvrdená RCT 2024).\n\n" +
-                "Preto v appke nie je mobilita otravná samostatná sekcia: hlboký drep, plné príťahy " +
-                "a kliky s plnou dráhou SÚ tvoj mobilitný program. Cielený strečing sa pridáva len na to, " +
-                "čo ti reálne chýba k cieľom — ramená pre stojku, zadná strana stehien pre L-sit, " +
-                "členky pre hlboký drep, zápästia pre oboje.\n\n" +
+            telo = "Silový tréning cez plný rozsah pohybu podľa meta-analýz zväčšuje pohyblivosť " +
+                "podobne ako strečing (Afonso 2021, Alizadeh 2023) — a k tomu pridáva silu. Štúdií je " +
+                "zatiaľ menej a sú rôznorodé, takže ide skôr o „porovnateľne\" než o presné „rovnako\".\n\n" +
+                "Preto hlboký drep, plné príťahy a kliky s plnou dráhou robia veľkú časť práce na " +
+                "pohyblivosti. Mobilitný blok v appke pridáva cielene to, čo ti chýba k cieľom — ramená " +
+                "pre stojku, zadná strana stehien pre L-sit, členky pre hlboký drep, zápästia pre oboje.\n\n" +
                 "A pri lýtkach platí zvlášť: rast bol najväčší pri výponoch s hlbokým natiahnutím " +
                 "v spodnej polohe — preto rebrík výponov stojí na schode, päta pod úrovňou špičky.",
         ),
@@ -148,10 +153,10 @@ object Teoria {
                 "kontrolu nad falošným úchopom.\n\n" +
                 "Nie je to byrokracia — prechod cez hrazdu je najnamáhavejší bod celého pohybu " +
                 "a slabé príťahy sa tam prejavia trhaním, kmitaním a preťaženými lakťami.\n\n" +
-                "Appka ti preto muscle-up neponúkne v druhom týždni. Namiesto toho ukazuje, koľko ti " +
-                "do brány chýba, a tréningy skladá tak, aby si sa k nej blížil: ťažšie príťahy, " +
-                "vysoké príťahy, falošný úchop, negatívy. Na obrazovke Pokrok vidíš presne, " +
-                "ktorá požiadavka ťa práve drží.",
+                "Appka tieto čísla priamo netestuje. Rebrík muscle-upu je ale rozložený na stupne " +
+                "(falošný úchop, vysoké a výbušné príťahy, podpor, negatívy), takže striktný muscle-up " +
+                "príde na rad až po nich. Na obrazovke Pokrok vidíš, ktorý z rebríkov, ktoré k nemu " +
+                "vedú (rebrík muscle-upu, príťahy, vis), je najďalej.",
         ),
         Clanok(
             id = "denna-doba",
@@ -159,12 +164,13 @@ object Teoria {
             titulok = "Sila kolíše počas dňa",
             zaklad = DOKAZANE,
             perex = "Preto sa retest robí v rovnakú dennú dobu ako prvý test.",
-            telo = "Sila je večer prirodzene vyššia než ráno — telesná teplota aj nervový systém majú " +
-                "denný rytmus. Meta-analýza zároveň ukázala, že adaptácia je špecifická na čas tréningu: " +
-                "kto trénuje ráno, dvíha rannú silu na večernú úroveň.\n\n" +
+            telo = "Okamžitý výkon je podvečer prirodzene o niečo vyšší než ráno — telesná teplota aj " +
+                "nervový systém majú denný rytmus. Na dlhodobý prírastok sily a svalu však čas tréningu " +
+                "podľa meta-analýz merateľne nevplýva; adaptácia je skôr špecifická na čas: kto trénuje " +
+                "ráno, dvíha hlavne rannú silu.\n\n" +
                 "Praktické dôsledky:\n" +
-                "1. Ak si môžeš vybrať, podvečer je mierne výhodnejší. Rozdiel je malý — s tromi deťmi " +
-                "podľa neho neplánuj život.\n" +
+                "1. Podvečer sa ti môže cvičiť o niečo ľahšie, ale pre výsledky je dôležitejšie cvičiť " +
+                "vtedy, keď to reálne zvládaš pravidelne. S tromi deťmi podľa toho neplánuj život.\n" +
                 "2. Dôležitejšie: retest maximálok rob v podobnú dennú dobu ako prvý test. Test ráno " +
                 "a retest večer ukáže „pokrok\", ktorý je len kolísanie počas dňa. Appka si čas testu " +
                 "pamätá a upozorní ťa, keby si sa meral v inú dobu.",
@@ -194,8 +200,9 @@ object Teoria {
                 "že kvalitný výskum chýba. Zhoda praxe ale je: keď výkon opakovane stagnuje alebo klesá " +
                 "a série končia bez zálohy, telo nestíha regenerovať a ďalšie tlačenie situáciu zhoršuje.\n\n" +
                 "Appka to sleduje jednoducho: dva tréningy po sebe, v ktorých väčšina silových sérií " +
-                "skončila na doraz, spustia jeden ľahší tréning (objem znížený o ~40 %). Nie je to trest " +
-                "ani krok späť — po odľahčení sa výkon typicky vráti vyšší.\n\n" +
+                "skončila na doraz, spustia jeden ľahší tréning — pri každom silovom cviku o sériu menej, " +
+                "cieľ nie nad základ, väčšia rezerva a bez kondičného bloku. Nie je to trest ani krok " +
+                "späť — po odľahčení sa výkon zvyčajne vráti.\n\n" +
                 "Rovnaká logika platí pre život s malými deťmi: po prebdenej noci je lepší krátky ľahký " +
                 "tréning než hrdinský výkon, ktorý zaplatíš týždňom stagnácie.",
         ),
@@ -203,7 +210,7 @@ object Teoria {
             id = "deti",
             emoji = "🧒",
             titulok = "Deti: odmena nesmie byť sľúbená vopred",
-            zaklad = DOKAZANE,
+            zaklad = ZMIESANE,
             perex = "Prečo ukazovateľ nikdy neukazuje, aké zviera sa odomkne.",
             telo = "Klasický experiment (Lepper 1973): škôlkarom, ktorí RADI kreslili, sľúbili diplom " +
                 "za kreslenie. Po odovzdaní diplomov kreslili vo voľnej hre o polovicu menej než predtým — " +
@@ -214,8 +221,11 @@ object Teoria {
                 "• text pri odomknutí pomenúva, ČO dieťa dokázalo („prešiel si izbu ako medveď\"), " +
                 "nie „vyhral si\",\n" +
                 "• zviera sa nikdy neodoberá a deti sa nikdy neporovnávajú medzi sebou,\n" +
-                "• najsilnejší motivátor si ty: deti, ktorých rodič cvičí s nimi, sa hýbu viac — " +
-                "to je najlepšie doložený efekt z celej detskej literatúry.\n\n" +
+                "• najsilnejší motivátor si asi ty: deti aktívnych rodičov, ktorí sa hýbu s nimi, " +
+                "bývajú aktívnejšie (súvis je dobre opísaný, príčinnosť menej istá).\n\n" +
+                "Poctivo: Lepperov pokus je o kreslení, nie o pohybe, a ako presne fungujú zbierky či " +
+                "zvieratká v cvičebných appkách pre deti, štúdie zatiaľ nevedia. Pravidlá vyššie sú " +
+                "opatrné použitie toho, čo sa vie o motivácii.\n\n" +
                 "A drž telefón v ruke ty. Obrazovka je odpaľovač cvičenia, nie zábava — WHO odporúča " +
                 "deťom do 4 rokov najviac hodinu obrazovky denne.",
         ),
@@ -223,7 +233,7 @@ object Teoria {
             id = "navyk",
             emoji = "🔁",
             titulok = "Návyk drží kotva, nie vôľa",
-            zaklad = DOKAZANE,
+            zaklad = ZMIESANE,
             perex = "„Keď uložím deti\" funguje lepšie než „o 20:00\".",
             telo = "Z výskumu zmeny správania vychádzajú ako najúčinnejšie tri veci: sledovanie vlastnej " +
                 "aktivity (to robí appka za teba), spúšťač naviazaný na existujúcu rutinu (kotva) " +
@@ -232,8 +242,9 @@ object Teoria {
                 "sa deje tak či tak, potiahne novú činnosť so sebou.\n\n" +
                 "A keď vypadneš — čo sa pri troch deťoch stane — appka sa nepýta „prečo si zlyhal\", " +
                 "ale „čo prekážalo\" a ponúkne menšiu verziu. Dva krátke tréningy sú viac než jeden " +
-                "hrdinský plán, ktorý sa nikdy nestane. Zaujímavosť z meta-analýzy: série dní a odznaky " +
-                "návyk nezlepšujú a niekedy ho po pretrhnutí zhoršia — preto ich táto appka nemá.",
+                "hrdinský plán, ktorý sa nikdy nestane. Pri sériách dní a odznakoch je dôkaz slabý: " +
+                "dlhodobý prínos pre návyk sa nepotvrdil a pretrhnutá séria môže človeka skôr odradiť — " +
+                "preto ich táto appka nemá.",
         ),
     )
 

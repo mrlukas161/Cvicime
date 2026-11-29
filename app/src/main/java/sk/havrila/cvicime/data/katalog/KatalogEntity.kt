@@ -66,4 +66,16 @@ data class CvikEntity(
      * Null = kreslí sa predvolený pohyb rebríka. Viď [sk.havrila.cvicime.ui.komponenty.pohyb.Pohyby].
      */
     @ColumnInfo(name = "pohyb") val pohyb: String? = null,
+    /**
+     * true = cvik sa robí na každú stranu zvlášť (bulharský drep, jednoručné veslovanie, bočná doska…).
+     * Cieľ platí na jednu stranu, takže séria reálne trvá dvakrát dlhšie - viď [sk.havrila.cvicime.domain.Rozvrh].
+     */
+    @ColumnInfo(name = "jednostranny", defaultValue = "0") val jednostranny: Boolean = false,
+    /** Najnižší odporúčaný vek dieťaťa v rokoch (len detské cviky, inak 0). */
+    @ColumnInfo(name = "min_vek", defaultValue = "0") val minVek: Int = 0,
+    /**
+     * Reálne sekundy na jedno opakovanie vrátane výdrže a oddychu medzi opakovaniami
+     * (napr. panvové dno „drž 10 s, 10 s povoľ" = 20). Null = bežné tempo, odhad ~3,5 s.
+     */
+    @ColumnInfo(name = "sekundy_opakovania") val sekundyOpakovania: Int? = null,
 )
