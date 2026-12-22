@@ -1,6 +1,7 @@
 package sk.havrila.cvicime.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sk.havrila.cvicime.data.katalog.CvikEntity
@@ -27,7 +28,10 @@ class RozvrhTest {
         assertEquals(35, Rozvrh.sekundPrace(polozka(cvik(), 10)))
         assertEquals(70, Rozvrh.sekundPrace(polozka(cvik(jednostranny = true), 10)))
         assertEquals(60, Rozvrh.sekundPrace(polozka(cvik(meranie = "vydrz", jednostranny = true), 30)))
-        assertEquals(80, Rozvrh.sekundPrace(polozka(cvik(jednostranny = true), 10, naCasS = 40)))
+        // na čas sa strany vystriedajú v polovici toho istého odpočtu
+        assertEquals(40, Rozvrh.sekundPrace(polozka(cvik(jednostranny = true), 10, naCasS = 40)))
+        assertEquals(60, polozka(cvik(meranie = "vydrz", jednostranny = true), 30).sekundOdpoctu())
+        assertTrue(polozka(cvik(jednostranny = true), 10, naCasS = 40).meniStranu())
     }
 
     @Test
@@ -36,6 +40,18 @@ class RozvrhTest {
         assertEquals(200, Rozvrh.sekundPrace(polozka(cvik(sekundyOpakovania = 20), 10)))
         // spodná hranica 20 s platí aj s tempom
         assertEquals(20, Rozvrh.sekundPrace(polozka(cvik(sekundyOpakovania = 2), 5)))
+    }
+
+    @Test
+    fun `na cas sa appka nepyta`() {
+        val naPocet = polozka(cvik(), 10)
+        val vydrz = polozka(cvik(meranie = "vydrz"), 30)
+        assertTrue(Rozvrh.pytaSaPoSerii(Blok.SILA, naPocet))
+        assertTrue(Rozvrh.pytaSaPoSerii(Blok.SILA, vydrz))
+        assertFalse(Rozvrh.pytaSaPoSerii(Blok.SILA, polozka(cvik(), 10, naCasS = 40)))
+        assertFalse(Rozvrh.pytaSaPoSerii(Blok.SKILL, vydrz.copy(bezOtazky = true)))
+        // séria na počet sa pýta aj vtedy, keď je zapnuté všetko na čas (vlastný tréning na počet)
+        assertTrue(Rozvrh.pytaSaPoSerii(Blok.SILA, naPocet.copy(bezOtazky = true)))
     }
 
     @Test

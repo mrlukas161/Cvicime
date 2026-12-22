@@ -76,7 +76,14 @@ class Ucho(context: Context) {
             hlavne.postDelayed({ runCatching { r.stopListening() } }, ms)
             hlavne.postDelayed({ runCatching { r.cancel() }; skonci(emptyList()) }, ms + 2500)
             pokracovanie.invokeOnCancellation {
-                hlavne.post { runCatching { r.cancel() } }
+                // Zrušiť aj staré časovače - inak by predčasne utli nasledujúce počúvanie.
+                hotovo = true
+                val zrus = {
+                    hlavne.removeCallbacksAndMessages(null)
+                    runCatching { r.cancel() }
+                    Unit
+                }
+                if (Looper.myLooper() == Looper.getMainLooper()) zrus() else hlavne.post(zrus)
             }
         }
     }

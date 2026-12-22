@@ -15,6 +15,15 @@ data class RozvrhKrok(
     val pauzaPoS: Int,
 )
 
+/** Séria ide na odpočet: výdrž, alebo cvik na opakovania cvičený na čas. */
+fun PlanPolozka.jeNaCas(): Boolean = naCasS != null || Meranie.z(cvik.meranie) == Meranie.VYDRZ
+
+/** Dĺžka odpočtu série. Jednostranná výdrž má cieľ na každú stranu, preto beží dvojnásobok. */
+fun PlanPolozka.sekundOdpoctu(): Int = naCasS ?: if (cvik.jednostranny) ciel * 2 else ciel
+
+/** Počas odpočtu treba v polovici vymeniť stranu. */
+fun PlanPolozka.meniStranu(): Boolean = cvik.jednostranny && jeNaCas()
+
 /**
  * Z plánu urobí poradie sérií. Tu sa rozhoduje o pároch a kruhu - prehrávač už len ide krok za krokom.
  *  - samostatný cvik: všetky jeho série za sebou, po každej [PlanPolozka.pauzaS],
@@ -75,11 +84,13 @@ object Rozvrh {
 
     /**
      * Sekundy práce jednej série - na čas podľa odpočtu, inak odhad z opakovaní.
-     * Jednostranný cvik (cieľ platí na každú stranu) trvá dvakrát dlhšie.
+     * Jednostranný cvik (cieľ platí na každú stranu) trvá dvakrát dlhšie; pri cviku na čas
+     * sa strany vystriedajú v polovici toho istého odpočtu.
      */
     fun sekundPrace(p: PlanPolozka): Int {
-        val jednaStrana = p.naCasS ?: when (Meranie.z(p.cvik.meranie)) {
-            Meranie.VYDRZ -> p.ciel
+        if (p.jeNaCas()) return p.sekundOdpoctu()
+        val jednaStrana = when (Meranie.z(p.cvik.meranie)) {
+            Meranie.VYDRZ, Meranie.CAS -> p.ciel
             Meranie.VZDIALENOST -> 30
             // ~3,5 s na opakovanie (alebo tempo z katalógu, napr. výdrž panvového dna + oddych);
             // kratšia séria než 20 s reálne netrvá
@@ -90,6 +101,13 @@ object Rozvrh {
 
     /** Bloky, po ktorých sérii sa prehrávač pýta na počet a rezervu - odpoveď zaberie pár sekúnd. */
     private val BLOKY_S_OTAZKOU = setOf(Blok.SILA, Blok.SKILL, Blok.KONDICIA)
+
+    /**
+     * Pýta sa appka po tejto sérii na počet a rezervu? Séria opakovaní na čas sa nepýta nikdy
+     * (ruky sú voľné, nikto nepočíta); výdrž sa pýta, len keď sa necvičí celé na čas.
+     */
+    fun pytaSaPoSerii(blok: Blok, p: PlanPolozka): Boolean =
+        blok in BLOKY_S_OTAZKOU && p.naCasS == null && !(p.bezOtazky && p.jeNaCas())
 
     /** Odhad sekúnd na odpoveď po sérii (počet + rezerva). */
     const val SEKUND_NA_OTAZKU = 8
@@ -104,10 +122,12 @@ object Rozvrh {
         var sekundy = 0
         kroky.forEachIndexed { i, k ->
             sekundy += sekundPrace(k.polozka)
-            if (k.blok in BLOKY_S_OTAZKOU) sekundy += SEKUND_NA_OTAZKU
+            if (pytaSaPoSerii(k.blok, k.polozka)) sekundy += SEKUND_NA_OTAZKU
             if (i < kroky.lastIndex) {
                 sekundy += k.pauzaPoS
-                if (kroky[i + 1].polozka.cvik.id != k.polozka.cvik.id) sekundy += 8
+                // Séria na čas sa po pauze rozbehne sama - presun sa musí stihnúť v nej.
+                val dalsi = kroky[i + 1].polozka
+                if (dalsi.cvik.id != k.polozka.cvik.id && !dalsi.jeNaCas()) sekundy += 8
             }
         }
         return ((sekundy + 59) / 60)

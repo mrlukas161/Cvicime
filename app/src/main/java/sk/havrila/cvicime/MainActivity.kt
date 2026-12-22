@@ -68,6 +68,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,22 +166,26 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Aktualizacia() {
     val kontext = LocalContext.current
-    val rozsah = rememberCoroutineScope()
-    var novaVerzia by remember { mutableStateOf<AppUpdater.NovaVerzia?>(null) }
-    var stahuje by remember { mutableStateOf(false) }
-    var percenta by remember { mutableIntStateOf(0) }
-    var chyba by remember { mutableStateOf<String?>(null) }
+    // Ponuka, sťahovanie aj chyba žijú v AppUpdater - po otočení obrazovky sa nestratia a sťahovanie sa nezruší.
+    val novaVerzia by AppUpdater.ponuka.collectAsStateWithLifecycle()
+    val stahuje by AppUpdater.stahuje.collectAsStateWithLifecycle()
+    val percenta by AppUpdater.percenta.collectAsStateWithLifecycle()
+    val chyba by AppUpdater.chybaStiahnutia.collectAsStateWithLifecycle()
+    var smie by remember { mutableStateOf(AppUpdater.smieInstalovat(kontext)) }
+    // Povolenie sa zapína v systémovom nastavení - po návrate ho treba prečítať znova.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { smie = AppUpdater.smieInstalovat(kontext) }
 
     LaunchedEffect(Unit) {
-        novaVerzia = AppUpdater.zisti(kontext, nasilu = false)
+        // Chyba siete tu mlčí (appka funguje aj bez aktualizácií); čas kontroly sa zapíše len po úspechu.
+        val r = AppUpdater.skontroluj(kontext, nasilu = false)
+        if (r is AppUpdater.Vysledok.Nova) AppUpdater.ponukni(r.verzia)
     }
 
     val v = novaVerzia ?: return
-    val smie = AppUpdater.smieInstalovat(kontext)
     val farby = MaterialTheme.colorScheme
     val textStyl = MaterialTheme.typography.bodyLarge
     AlertDialog(
-        onDismissRequest = { if (!stahuje) novaVerzia = null },
+        onDismissRequest = { if (!stahuje) AppUpdater.odlozPonuku() },
         containerColor = farby.surfaceContainerHigh,
         icon = {
             Box(
@@ -213,7 +220,7 @@ private fun Aktualizacia() {
                         Text("Sťahujem… $percenta %", style = textStyl)
                         PasPlnenia(postup = percenta / 100f)
                     }
-                    chyba != null -> Text(chyba!!, style = textStyl, color = farby.error)
+                    chyba != null -> Text(chyba.orEmpty(), style = textStyl, color = farby.error)
                     !smie -> Text(
                         "Android najprv potrebuje povolenie inštalovať aplikácie z tejto appky. " +
                             "Zapneš ho jedným prepínačom a viac sa už nebude pýtať.",
@@ -231,18 +238,13 @@ private fun Aktualizacia() {
                         AppUpdater.otvorPovolenie(kontext)
                         return@Button
                     }
-                    stahuje = true
-                    chyba = null
-                    rozsah.launch {
-                        val problem = AppUpdater.stiahniANainstaluj(kontext, v) { percenta = it }
-                        stahuje = false
-                        if (problem != null) chyba = problem else novaVerzia = null
-                    }
+                    // Rozsah appky, nie composable: otočenie obrazovky sťahovanie nezruší.
+                    AppUpdater.stiahniANainstalujVPozadi(kontext, v)
                 },
             ) { Text(if (!smie) "Povoliť" else "Aktualizovať") }
         },
         dismissButton = {
-            TextButton(enabled = !stahuje, onClick = { novaVerzia = null }) { Text("Neskôr") }
+            TextButton(enabled = !stahuje, onClick = { AppUpdater.odlozPonuku() }) { Text("Neskôr") }
         },
     )
 }
@@ -282,7 +284,8 @@ object Cesty {
 
     fun prehravac(minuty: Int, dieta: Long) = "prehravac/$minuty/$dieta"
     fun vlastny(id: Long) = "vlastny/$id"
-    fun prehravacVlastny(id: Long, dieta: String, dospely: Long) = "prehravac/30/$dieta?dospely=$dospely&hlavny=0&vlastny=$id"
+    fun prehravacVlastny(id: Long, dieta: String, dospely: Long, hlavny: Long) =
+        "prehravac/30/$dieta?dospely=$dospely&hlavny=$hlavny&vlastny=$id"
     /** [dieta] = id detí oddelené čiarkou („1,3"), „-1" = bez detí. */
     fun prehravac(minuty: Int, dieta: String, dospely: Long, hlavny: Long) =
         "prehravac/$minuty/$dieta?dospely=$dospely&hlavny=$hlavny"
@@ -487,8 +490,8 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
                         navigacia.navigate(Cesty.prehravac(minuty, dieta, dospely, hlavny))
                     },
                     naVlastny = { id -> navigacia.navigate(Cesty.vlastny(id)) },
-                    naSpustiVlastny = { id, dieta, dospely ->
-                        navigacia.navigate(Cesty.prehravacVlastny(id, dieta, dospely))
+                    naSpustiVlastny = { id, dieta, dospely, hlavny ->
+                        navigacia.navigate(Cesty.prehravacVlastny(id, dieta, dospely, hlavny))
                     },
                     // Rovnako ako ťuk na záložku Nastavenia (sekcia Rodina).
                     naRodinu = {

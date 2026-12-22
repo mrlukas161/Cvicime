@@ -8,9 +8,13 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import sk.havrila.cvicime.CvicimeApp
 import sk.havrila.cvicime.MainActivity
 import sk.havrila.cvicime.R
+import sk.havrila.cvicime.data.Repozitar
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -84,19 +88,34 @@ object Pripomienky {
 
 class PripomienkaReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Pripomienky.zobraz(
-            context,
-            "Ideme?",
-            "Ak nie je čas, dá sa aj dvanásťminútová verzia. Otvor a vyber si.",
-        )
-        // Preplánovanie na ďalší deň rieši obrazovka Nastavenia pri zmene kotvy;
-        // tu ho zopakujeme, aby pripomienka nezanikla po prvom spustení.
+        // Preplánovanie na ďalší deň hneď (aj keby čítanie profilu zlyhalo), aby pripomienka nezanikla.
         val prefs = context.getSharedPreferences("cvicime", Context.MODE_PRIVATE)
         val minuty = prefs.getInt("kotva_minuty", -1)
         if (minuty >= 0) Pripomienky.naplanujDennu(context, minuty)
+
+        // Kotva používateľa je v profile (databáza) - čítanie je asynchrónne, preto goAsync.
+        val cakaj = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            val kotva = try {
+                Repozitar.ziskaj(context.applicationContext).profil().kotvaText.trim()
+            } catch (_: Exception) {
+                ""
+            }
+            try {
+                val vyzva = "Ak nie je čas, dá sa aj desaťminútová verzia. Otvor a vyber si."
+                Pripomienky.zobraz(
+                    context,
+                    "Ideme?",
+                    if (kotva.isNotEmpty()) "Tvoja kotva: $kotva. $vyzva" else vyzva,
+                )
+            } finally {
+                cakaj.finish()
+            }
+        }
     }
 }
 
+/** Reboot, aktualizácia appky aj zmena časového pásma: alarm je v absolútnom čase, treba ho prepočítať. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = context.getSharedPreferences("cvicime", Context.MODE_PRIVATE)

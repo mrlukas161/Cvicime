@@ -1,5 +1,9 @@
 package sk.havrila.cvicime.ui.obrazovky
 
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import sk.havrila.cvicime.ui.komponenty.formatujKilogramy
+import sk.havrila.cvicime.domain.Jednorucky
 import android.app.Application
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -19,6 +23,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -214,6 +227,11 @@ class NastaveniaModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 
+    /** Moje obmedzenia idú cez repozitár (zosúladí aj pánvové dno), nie priamo do prefs. */
+    fun ulozMojeObmedzenia(obmedzenia: Set<Obmedzenie>) {
+        viewModelScope.launch { repo.ulozMojeObmedzenia(obmedzenia) }
+    }
+
     fun ulozKotvu(kontext: android.content.Context, text: String, minuty: Int) {
         viewModelScope.launch { repo.ulozKotvu(kontext, text, minuty) }
     }
@@ -273,6 +291,7 @@ fun NastaveniaObrazovka(
     var obrazovka by remember { mutableStateOf(model.prefs.obrazovkaStaleZapnuta) }
     var hlasPopis by remember { mutableStateOf(model.prefs.hlasPopis) }
     var moje by remember { mutableStateOf(Obmedzenie.zCsv(model.prefs.mojeObmedzenia)) }
+    var jednorucky by remember { mutableStateOf(model.prefs.jednorucky) }
     var povely by remember { mutableStateOf(model.prefs.hlasovePovely) }
     val ziadostOMikrofon = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -294,6 +313,30 @@ fun NastaveniaObrazovka(
     var upravujemKotvu by remember { mutableStateOf(false) }
     var dialogCas by remember { mutableStateOf(false) }
     var stavKotvy by remember { mutableStateOf<String?>(null) }
+
+    // Notifikácie vypnuté v systéme = pripomienka by sa nezobrazila; stav sa číta znova po návrate z nastavení.
+    var notifikacieOk by remember { mutableStateOf(NotificationManagerCompat.from(kontext).areNotificationsEnabled()) }
+    // Aktualizácia: sťahovanie žije v AppUpdater (prežije otočenie); verzia čakajúca na povolenie inštalácie.
+    val stahujeAkt by AppUpdater.stahuje.collectAsStateWithLifecycle()
+    var cakajucaVerzia by remember { mutableStateOf<AppUpdater.NovaVerzia?>(null) }
+    val stiahniVerziu: (AppUpdater.NovaVerzia) -> Unit = { nova ->
+        hladam = true
+        stavAktualizacie = "Sťahujem ${nova.nazovVerzie}…"
+        rozsah.launch {
+            val problem = AppUpdater.stiahniANainstaluj(kontext, nova)
+            hladam = false
+            stavAktualizacie = problem ?: "Stiahnuté — potvrď inštaláciu."
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notifikacieOk = NotificationManagerCompat.from(kontext).areNotificationsEnabled()
+        // Po návrate z nastavenia povolenia pokračovať v sťahovaní bez ďalšieho ťuku.
+        val v = cakajucaVerzia
+        if (v != null && AppUpdater.smieInstalovat(kontext)) {
+            cakajucaVerzia = null
+            stiahniVerziu(v)
+        }
+    }
     var kotvaText by remember(profil?.kotvaText) { mutableStateOf(profil?.kotvaText ?: "") }
     var kotvaMinuty by remember(profil?.kotvaMinuty) { mutableStateOf(profil?.kotvaMinuty ?: -1) }
 
@@ -340,6 +383,10 @@ fun NastaveniaObrazovka(
                 onClick = naOnboarding,
                 vpravo = { Sipka() },
             )
+            if (Naradie.JEDNORUCKY in naradie) {
+                Oddelovac()
+                JednoruckyRiadky(jednorucky) { jednorucky = it; model.prefs.jednorucky = it }
+            }
             Oddelovac()
             RiadokNastavenia(
                 ikona = Icons.Outlined.MonitorWeight,
@@ -374,7 +421,7 @@ fun NastaveniaObrazovka(
                     hodnota = o in moje,
                 ) { zap ->
                     moje = if (zap) moje + o else moje - o
-                    model.prefs.mojeObmedzenia = moje.joinToString(",") { it.kluc }
+                    model.ulozMojeObmedzenia(moje)
                 }
             }
         }
@@ -527,6 +574,18 @@ fun NastaveniaObrazovka(
                     )
                 },
             )
+            if (ulozeneMinuty >= 0 && !notifikacieOk) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                    Text(
+                        "Notifikácie sú pre Cvičíme vypnuté, takže sa ti pripomienka nezobrazí.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = { otvorNastaveniaNotifikacii(kontext) }) {
+                        Text("Otvoriť nastavenia notifikácií")
+                    }
+                }
+            }
             AnimatedVisibility(
                 visible = upravujemKotvu,
                 enter = expandVertically() + fadeIn(),
@@ -545,6 +604,8 @@ fun NastaveniaObrazovka(
                         onValueChange = { kotvaText = it },
                         label = { Text("Kotva (napr. keď uložím deti)") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = akciaHotovo(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(12.dp))
@@ -585,7 +646,8 @@ fun NastaveniaObrazovka(
                 farba = farbaData,
                 titul = "Exportovať zálohu",
                 popis = stavExportu
-                    ?: "Celý denník (tréningy, testy, ciele, zvieratá) ako JSON do priečinka Downloads.",
+                    ?: "Celý denník (tréningy, testy, ciele, zvieratá, dospelí aj vlastné tréningy) ako JSON do " +
+                        "priečinka Downloads. Slúži ako záloha na čítanie, späť sa zatiaľ načítať nedá.",
                 onClick = if (exportujem) {
                     null
                 } else {
@@ -628,32 +690,43 @@ fun NastaveniaObrazovka(
                 titul = "Skontrolovať aktualizácie",
                 popis = stavAktualizacie
                     ?: "Appka sa raz denne sama pozrie, či nie je novšia verzia. Tu ju vieš skontrolovať hneď.",
-                onClick = if (hladam) {
+                onClick = if (hladam || stahujeAkt) {
                     null
                 } else {
                     {
                         hladam = true
                         stavAktualizacie = "Kontrolujem…"
                         rozsah.launch {
-                            val nova = AppUpdater.zisti(kontext, nasilu = true)
-                            if (nova == null) {
-                                hladam = false
-                                stavAktualizacie = "Máš najnovšiu verziu."
-                            } else if (!AppUpdater.smieInstalovat(kontext)) {
-                                hladam = false
-                                stavAktualizacie = "Je nová verzia ${nova.nazovVerzie}, ale Android najprv " +
-                                    "potrebuje povolenie inštalovať aplikácie z tejto appky. Otváram nastavenie."
-                                AppUpdater.otvorPovolenie(kontext)
-                            } else {
-                                stavAktualizacie = "Sťahujem ${nova.nazovVerzie}…"
-                                val problem = AppUpdater.stiahniANainstaluj(kontext, nova)
-                                hladam = false
-                                stavAktualizacie = problem ?: "Stiahnuté — potvrď inštaláciu."
+                            when (val r = AppUpdater.skontroluj(kontext, nasilu = true)) {
+                                is AppUpdater.Vysledok.Nova -> {
+                                    val nova = r.verzia
+                                    if (!AppUpdater.smieInstalovat(kontext)) {
+                                        hladam = false
+                                        cakajucaVerzia = nova
+                                        stavAktualizacie = "Je nová verzia ${nova.nazovVerzie}, ale Android najprv " +
+                                            "potrebuje povolenie inštalovať aplikácie z tejto appky. Otváram nastavenie."
+                                        AppUpdater.otvorPovolenie(kontext)
+                                    } else {
+                                        stiahniVerziu(nova)
+                                    }
+                                }
+                                AppUpdater.Vysledok.Najnovsia -> {
+                                    hladam = false
+                                    stavAktualizacie = "Máš najnovšiu verziu."
+                                }
+                                AppUpdater.Vysledok.Zlyhalo -> {
+                                    hladam = false
+                                    stavAktualizacie = "Nepodarilo sa skontrolovať, skús to neskôr."
+                                }
+                                AppUpdater.Vysledok.Preskocene -> {
+                                    hladam = false
+                                    stavAktualizacie = "Ladiaci build sa neaktualizuje."
+                                }
                             }
                         }
                     }
                 },
-                vpravo = if (hladam) {
+                vpravo = if (hladam || stahujeAkt) {
                     { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp) }
                 } else {
                     null
@@ -902,6 +975,8 @@ private fun DialogDospeleho(
     val haptika = rememberHaptika()
 
     AlertDialog(
+        modifier = Modifier.imePadding(), // tlačidlá nesmú ostať pod klávesnicou
+        properties = DialogProperties(decorFitsSystemWindows = false),
         onDismissRequest = zavri,
         title = { Text(if (povodny == null) "Nový dospelý" else "Upraviť: ${povodny.meno}") },
         text = {
@@ -914,6 +989,8 @@ private fun DialogDospeleho(
                     onValueChange = { meno = it.take(24) },
                     label = { Text("Meno") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = akciaHotovo(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Farba", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1078,24 +1155,32 @@ private fun DialogDieta(
     }
 
     AlertDialog(
+        modifier = Modifier.imePadding(), // tlačidlá nesmú ostať pod klávesnicou
+        properties = DialogProperties(decorFitsSystemWindows = false),
         onDismissRequest = zavri,
         title = { Text(if (povodne == null) "Nové dieťa" else "Upraviť: ${povodne.meno}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = meno,
                     onValueChange = { meno = it.take(24) },
                     label = { Text("Meno") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 )
                 OutlinedTextField(
                     value = vek,
                     onValueChange = { vek = it.filter { z -> z.isDigit() }.take(2) },
                     label = { Text("Vek (roky)") },
                     singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardOptions = KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        imeAction = ImeAction.Done,
                     ),
+                    keyboardActions = akciaHotovo(),
                 )
                 Text("Farba", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1169,6 +1254,21 @@ private fun DialogCasu(minuty: Int, zavri: () -> Unit, potvrd: (Int) -> Unit) {
 
 // ------------------------------------------------------------------ pomocníci
 
+/** Akcia „Hotovo" na klávesnici: schová ju a zruší zameranie poľa. */
+@Composable
+private fun akciaHotovo(): KeyboardActions {
+    val zamerenie = LocalFocusManager.current
+    return KeyboardActions(onDone = { zamerenie.clearFocus() })
+}
+
+/** Systémové nastavenia notifikácií tejto appky. */
+private fun otvorNastaveniaNotifikacii(kontext: android.content.Context) {
+    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, kontext.packageName)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { kontext.startActivity(intent) }
+}
+
 private fun hhmm(minuty: Int): String = "%02d:%02d".format(minuty / 60, minuty % 60)
 
 private fun formatujKg(kg: Double): String = kg.toString().removeSuffix(".0").replace('.', ',')
@@ -1190,3 +1290,38 @@ private fun farbaDietataNastavenia(dieta: DietaEntity, poradie: Int): Color =
 private fun citatelnaFarbaNastaveni(farba: Color): Color =
     if (MaterialTheme.colorScheme.background.luminance() < 0.5f) lerp(farba, Color.White, 0.22f)
     else lerp(farba, Color.Black, 0.32f)
+
+/**
+ * Nakladacie jednoručky: koľko sa dá dať na jednu a po koľkých kilogramoch. Podľa toho appka
+ * navrhuje váhu a vie, kedy už treba ťažší cvik.
+ */
+@Composable
+private fun JednoruckyRiadky(j: Jednorucky, naZmenu: (Jednorucky) -> Unit) {
+    val haptika = rememberHaptika()
+    val kroky = listOf(0.5, 1.0, 1.25, 2.0, 2.5, 5.0)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Jednoručky", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Váha v tréningu je vždy váha jednej jednoručky aj s tyčkou.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        KilogramyRiadok("Najviac na jednu", j.maxKg) { smer ->
+            haptika.tik(); naZmenu(j.copy(maxKg = (j.maxKg + smer * j.krokKg).coerceIn(j.krokKg, 60.0)))
+        }
+        KilogramyRiadok("Najmenší krok", j.krokKg) { smer ->
+            val i = kroky.indexOfFirst { it >= j.krokKg }.coerceAtLeast(0)
+            haptika.tik(); naZmenu(j.copy(krokKg = kroky[(i + smer).coerceIn(kroky.indices)]))
+        }
+    }
+}
+
+@Composable
+private fun KilogramyRiadok(popis: String, kg: Double, naPosun: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(popis, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        IconButton(onClick = { naPosun(-1) }) { Icon(Icons.Filled.Remove, contentDescription = "$popis: menej") }
+        Text(formatujKilogramy(kg), style = MaterialTheme.typography.titleMedium)
+        IconButton(onClick = { naPosun(1) }) { Icon(Icons.Filled.Add, contentDescription = "$popis: viac") }
+    }
+}

@@ -71,6 +71,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
@@ -237,6 +239,13 @@ private enum class KrokOnboardingu(val titulok: String, val popis: String) {
     ),
 }
 
+/** Saver pre zoznam, ktorý sa po otočení obnoví ako [SnapshotStateList] (prvky sa ukladajú ako text). */
+private fun <T> zoznamSaver(naText: (T) -> String, zTextu: (String) -> T) =
+    listSaver<SnapshotStateList<T>, String>(
+        save = { zoznam -> zoznam.map(naText) },
+        restore = { texty -> texty.map(zTextu).toMutableStateList() },
+    )
+
 /** Najviac dve zručnosti - tretia by ubrala čas obom (ukladá sa aj tak len prvých dvoch). */
 private const val MAX_ZRUCNOSTI = 2
 
@@ -246,13 +255,14 @@ fun OnboardingObrazovka(hotovo: () -> Unit, model: OnboardingModel = viewModel()
     val ulozene by model.ulozene.collectAsStateWithLifecycle()
     val prveSpustenie by model.prveSpustenie.collectAsStateWithLifecycle()
 
-    val vybraneZrucnosti = remember { mutableListOf<String>().toMutableStateList() }
-    val vybranePartie = remember { mutableListOf<Partia>().toMutableStateList() }
-    val vybraneNaradie = remember { mutableListOf<Naradie>().toMutableStateList() }
-    var vaha by remember { mutableStateOf("") }
-    var vyska by remember { mutableStateOf("") }
-    var predvyplnene by remember { mutableStateOf(false) }
-    var krok by remember { mutableIntStateOf(0) }
+    // Rozpísané voľby musia prežiť otočenie obrazovky (rememberSaveable so Saverom zoznamov).
+    val vybraneZrucnosti = rememberSaveable(saver = zoznamSaver<String>({ it }, { it })) { mutableListOf<String>().toMutableStateList() }
+    val vybranePartie = rememberSaveable(saver = zoznamSaver<Partia>({ it.name }, { Partia.valueOf(it) })) { mutableListOf<Partia>().toMutableStateList() }
+    val vybraneNaradie = rememberSaveable(saver = zoznamSaver<Naradie>({ it.name }, { Naradie.valueOf(it) })) { mutableListOf<Naradie>().toMutableStateList() }
+    var vaha by rememberSaveable { mutableStateOf("") }
+    var vyska by rememberSaveable { mutableStateOf("") }
+    var predvyplnene by rememberSaveable { mutableStateOf(false) }
+    var krok by rememberSaveable { mutableIntStateOf(0) }
     var uklada by remember { mutableStateOf(false) }
     val kroky = KrokOnboardingu.entries
 

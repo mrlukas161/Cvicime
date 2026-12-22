@@ -1,5 +1,7 @@
 package sk.havrila.cvicime.data
 
+import sk.havrila.cvicime.domain.Zataz
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import sk.havrila.cvicime.data.denik.CielEntity
 import sk.havrila.cvicime.data.denik.DenikDatabase
@@ -21,6 +23,7 @@ import sk.havrila.cvicime.data.katalog.RebrikEntity
 import sk.havrila.cvicime.data.katalog.rozparsujPartie
 import sk.havrila.cvicime.data.model.DruhCiela
 import sk.havrila.cvicime.data.model.Naradie
+import sk.havrila.cvicime.data.model.Meranie
 import sk.havrila.cvicime.data.model.Obmedzenie
 import sk.havrila.cvicime.data.model.Partia
 import sk.havrila.cvicime.domain.Generator
@@ -116,18 +119,33 @@ class Repozitar(context: Context) {
             if (ucastnik.zaciatokEpochDen == 0L) ucastnik.copy(zaciatokEpochDen = dnes()) else ucastnik
         )
         val ulozenyId = if (ucastnik.id != 0L) ucastnik.id else id
-        if (Obmedzenie.PANVOVE_DNO in Obmedzenie.zCsv(ucastnik.obmedzenia) &&
-            denik.aktivneCiele(ulozenyId).none { it.kluc == REBRIK_PANVOVE_DNO }
-        ) {
+        zladPanvoveDno(ulozenyId, Obmedzenie.PANVOVE_DNO in Obmedzenie.zCsv(ucastnik.obmedzenia))
+        return ulozenyId
+    }
+
+    /** Obmedzenia hlavného používateľa - s tým istým dôsledkom na cieľ Panvové dno ako u ostatných. */
+    suspend fun ulozMojeObmedzenia(obmedzenia: Set<Obmedzenie>) {
+        prefs.mojeObmedzenia = obmedzenia.joinToString(",") { it.kluc }
+        zladPanvoveDno(0L, Obmedzenie.PANVOVE_DNO in obmedzenia)
+    }
+
+    /** Cieľ Panvové dno prichádza a odchádza spolu s obmedzením; stupeň ostáva uložený. */
+    private suspend fun zladPanvoveDno(ucastnikId: Long, zapnute: Boolean) {
+        val ma = denik.aktivneCiele(ucastnikId).any { it.kluc == REBRIK_PANVOVE_DNO }
+        if (zapnute && !ma) {
             denik.ulozCiel(
                 CielEntity(
-                    ucastnikId = ulozenyId, druh = DruhCiela.ZRUCNOST.kluc,
+                    ucastnikId = ucastnikId, druh = DruhCiela.ZRUCNOST.kluc,
                     kluc = REBRIK_PANVOVE_DNO, nazov = "Panvové dno", priorita = 1,
                 )
             )
+        } else if (!zapnute && ma) {
+            denik.zmazCiel(REBRIK_PANVOVE_DNO, ucastnikId)
         }
-        return ulozenyId
     }
+
+    /** Názov cviku podľa id - aj vlastného („vlastny-3"), aby sa v histórii neukazovalo id. */
+    suspend fun nazovCviku(cvikId: String): String = cvikPreVlastny(cvikId)?.nazov ?: "zmazaný cvik"
 
     fun cieleTok(ucastnikId: Long) = denik.aktivneCieleTok(ucastnikId)
 
@@ -197,7 +215,10 @@ class Repozitar(context: Context) {
         }
 
         // Pre každý cvik série z JEHO posledného tréningu (nie zo všetkých) - z nich sa ráta dnešná dávka.
+        // Odľahčený tréning sa vynechá: inak by jedna ľahšia dávka zhodila cvik na začiatok pásma.
+        val odlahcene = denik.posledneTreningy(60).filter { it.poznamka == POZNAMKA_DELOAD }.map { it.id }.toSet()
         val poslednyVykon = denik.posledneSerieSily(ucastnikId)
+            .filter { it.treningId !in odlahcene }
             .groupBy { it.cvikId }
             .mapValues { (_, serie) -> serie.filter { it.treningId == serie.first().treningId }.sortedBy { it.poradie } }
         // Rebríky silového bloku z posledných dvoch tréningov tohto cvičiaceho - striedanie cvikov.
@@ -208,6 +229,7 @@ class Repozitar(context: Context) {
             .flatMap { serie -> serie.map { it.rebrikId } }
             .toSet()
         val spolocne = prefs.nastavenieTreningu
+        val zataze = zataze(cvikyPodlaRebrika.values.flatten(), ucastnikId)
         return VstupGeneratora(
                 dostupneMinuty = dostupneMinuty,
                 naradie = naradie(),
@@ -224,6 +246,7 @@ class Repozitar(context: Context) {
                 vylucitZnacky = obmedzenia.flatMap { it.vylucujeZnacky }.toSet(),
                 poslednyVykon = poslednyVykon,
                 nedavneRebriky = nedavne,
+                zatazCviku = { zataze[it.id] },
                 // „Ako dnes" je spoločné pre všetkých, čo dnes cvičia - rovnaký štýl, každý svoj plán.
                 // Kto cvičí popri, má vlastnú voľbu „všetko na čas" (ty na počet, ona na čas).
                 nastavenie = if (popri) {
@@ -232,6 +255,24 @@ class Repozitar(context: Context) {
                     spolocne
                 },
             )
+    }
+
+    /**
+     * Váha jednoručky na dnes pre cviky, ktoré ju používajú: z posledného vyhodnotenia, inak
+     * z poslednej série, inak opatrný začiatok (ďalší dospelý polovica). Po dvoch týždňoch bez
+     * tréningu o krok menej - návrat má byť ľahší (prax, nie štúdia).
+     */
+    private suspend fun zataze(cviky: List<CvikEntity>, ucastnikId: Long): Map<String, Double> {
+        val j = prefs.jednorucky
+        val poPauze = (dniOdTreningu() ?: 0) >= 14
+        return cviky.filter { Zataz.jeSoZatazou(it) }.associate { cvik ->
+            val znama = prefs.zataz(ucastnikId, cvik.id) ?: denik.poslednaVaha(cvik.id, ucastnikId)
+            cvik.id to when {
+                znama != null -> if (poPauze) Zataz.posun(znama, -1, j) else Zataz.zaokruhli(znama, j)
+                ucastnikId == 0L -> Zataz.zaciatok(cvik, j)
+                else -> Zataz.zaokruhli(Zataz.zaciatok(cvik, j) / 2, j)
+            }
+        }
     }
 
     /**
@@ -251,7 +292,10 @@ class Repozitar(context: Context) {
 
     // ---------------------------------------------------------------- priebeh tréningu
 
-    suspend fun zacniTrening(planovaneMinuty: Int, rodinny: Boolean): Long {
+    suspend fun zacniTrening(planovaneMinuty: Int, rodinny: Boolean, deload: Boolean = false): Long {
+        // Predošlý tréning ostal otvorený (systém zabil appku a prehrávač sa obnovil): uzavrieť ho,
+        // inak by zmizol z histórie, hoci jeho série sa do objemu rátajú.
+        prefs.beziaciTreningId.takeIf { it > 0 }?.let { ukonciTrening(it, pocitPo = null) }
         val teraz = LocalDateTime.now()
         val id = denik.vlozTrening(
             TreningEntity(
@@ -260,9 +304,11 @@ class Repozitar(context: Context) {
                 minutyDna = teraz.toLocalTime().toSecondOfDay() / 60,
                 planovaneMinuty = planovaneMinuty,
                 rodinny = rodinny,
+                poznamka = if (deload) POZNAMKA_DELOAD else "",
             )
         )
         prefs.beziaciTreningId = id
+        prefs.poslednaSeriaMs = 0L
         return id
     }
 
@@ -283,8 +329,14 @@ class Repozitar(context: Context) {
         preskocena: Boolean = false,
         ucastnikId: Long = 0,
         priznak: Boolean = false,
+        /** séria odcvičená na odpočet bez počítania (sekundy); null = [skutocnaHodnota] je naozaj zistená */
+        naCasS: Int? = null,
+        zatazKg: Double? = null,
     ): Long {
         val den = dnes()
+        // Bez počtu sa nesmie zapísať plán ako výkon - vznikol by falošný rekord aj falošná dávka.
+        val vydrz = cvik.meranie == Meranie.VYDRZ.kluc
+        val sekundy = naCasS?.let { if (vydrz && cvik.jednostranny) it / 2 else it }
         val seriaId = denik.vlozSeriu(
             SeriaEntity(
                 treningId = treningId,
@@ -294,11 +346,12 @@ class Repozitar(context: Context) {
                 cvikId = cvik.id,
                 rebrikId = cvik.rebrikId,
                 uroven = cvik.uroven,
-                meranie = cvik.meranie,
+                meranie = if (sekundy != null && !vydrz) Meranie.CAS.kluc else cvik.meranie,
                 partie = cvik.partie,
-                planHodnota = planHodnota,
-                skutocnaHodnota = skutocnaHodnota,
+                planHodnota = sekundy ?: planHodnota,
+                skutocnaHodnota = if (skutocnaHodnota != null) sekundy ?: skutocnaHodnota else null,
                 rir = rir,
+                zatazKg = zatazKg,
                 preskocena = preskocena,
                 ucastnikId = ucastnikId,
                 priznak = priznak,
@@ -308,6 +361,7 @@ class Repozitar(context: Context) {
             SeriaPartiaEntity(seriaId = seriaId, partia = kluc, vaha = vaha)
         }
         if (rozpad.isNotEmpty()) denik.vlozSeriaPartie(rozpad)
+        prefs.poslednaSeriaMs = System.currentTimeMillis()
         return seriaId
     }
 
@@ -329,8 +383,12 @@ class Repozitar(context: Context) {
             prefs.beziaciTreningId = -1
             return emptyList()
         }
+        // Koniec je najneskôr chvíľu po poslednej sérii - tréning uzavretý až ráno nemá 12 hodín.
+        val poslednaSeria = prefs.poslednaSeriaMs.takeIf { it >= t.zaciatok }
+            ?: (t.zaciatok + t.planovaneMinuty * 60_000L)
+        val koniec = minOf(System.currentTimeMillis(), poslednaSeria + 5 * 60_000L)
         denik.aktualizujTrening(
-            t.copy(koniec = System.currentTimeMillis(), pocitPo = pocitPo, dokonceny = true)
+            t.copy(koniec = koniec, pocitPo = pocitPo, dokonceny = true)
         )
         prefs.beziaciTreningId = -1
         return vyhodnotPostupyVsetkych(treningId)
@@ -346,10 +404,14 @@ class Repozitar(context: Context) {
     /** Postupy všetkých dospelých, ktorí na tréningu cvičili - každý podľa vlastných sérií. */
     suspend fun vyhodnotPostupyVsetkych(treningId: Long): List<Postup> {
         val zmeny = mutableListOf<Postup>()
-        val serie = denik.serieTreningu(treningId).filter { it.blok == "sila" || it.blok == "skill" }
+        val serie = denik.serieTreningu(treningId)
+            .filter { (it.blok == "sila" || it.blok == "skill") && it.meranie != Meranie.CAS.kluc }
+        val sTouIstouVahou = posunVahy(treningId)
         for ((kluc, serieRebrika) in serie.groupBy { it.ucastnikId to it.rebrikId }) {
             val (ucastnikId, rebrikId) = kluc
             val cvik = katalog.cvik(serieRebrika.first().cvikId) ?: continue
+            // Pri jednoručkách najprv rastie (alebo klesá) váha, stupeň až keď sa s ňou nedá pohnúť.
+            if (serieRebrika.any { it.zatazKg != null } && (ucastnikId to cvik.id) !in sTouIstouVahou) continue
             val max = katalog.maxUroven(rebrikId) ?: continue
             val aktualna = urovenVRebriku(rebrikId, ucastnikId)
             // Cvičil sa nižší stupeň (ústup pre náradie alebo obmedzenie)? Potom nič neposúvať -
@@ -369,6 +431,24 @@ class Repozitar(context: Context) {
             }
         }
         return zmeny
+    }
+
+    /**
+     * Určí váhu jednoručiek na nabudúce a zapamätá ju. Vráti cviky (kto, cvik), pri ktorých sa
+     * váha nemení - len tam má zmysel uvažovať o zmene stupňa.
+     */
+    private suspend fun posunVahy(treningId: Long): Set<Pair<Long, String>> {
+        val j = prefs.jednorucky
+        return denik.serieTreningu(treningId)
+            .filter { (it.blok == "sila" || it.blok == "skill") && it.zatazKg != null && !it.preskocena }
+            .groupBy { it.ucastnikId to it.cvikId }
+            .filter { (kluc, serie) ->
+                val (ucastnikId, cvikId) = kluc
+                val cvik = katalog.cvik(cvikId) ?: return@filter true
+                val nova = Zataz.nabuduce(serie, cvik, j) ?: return@filter true
+                prefs.ulozZataz(ucastnikId, cvikId, nova)
+                nova == serie.last { it.zatazKg != null }.zatazKg
+            }.keys
     }
 
     // ---------------------------------------------------------------- vlastné tréningy a cviky
@@ -418,11 +498,12 @@ class Repozitar(context: Context) {
     }
 
     /** Plán z uloženého vlastného tréningu; null = šablóna neexistuje alebo nemá cviky. */
-    suspend fun vlastnyPlan(id: Long): PlanTreningu? {
+    suspend fun vlastnyPlan(id: Long, ucastnikId: Long = 0): PlanTreningu? {
         val t = denik.vlastnyTrening(id) ?: return null
         val polozky = jsonNaPolozky(t.polozky).mapNotNull { vp -> cvikPreVlastny(vp.cvikId)?.let { it to vp } }
         if (polozky.isEmpty()) return null
-        return Generator.zVlastneho(StylTreningu.z(t.styl), polozky)
+        val zataze = zataze(polozky.map { it.first }, ucastnikId)
+        return Generator.zVlastneho(StylTreningu.z(t.styl), polozky, prefs.nastavenieTreningu) { zataze[it.id] }
     }
 
     fun polozkyVlastneho(t: VlastnyTreningEntity): List<VlastnaPolozka> = jsonNaPolozky(t.polozky)
@@ -567,7 +648,8 @@ class Repozitar(context: Context) {
                     put("serie", org.json.JSONArray().apply {
                         denik.serieTreningu(t.id).forEach { s ->
                             put(org.json.JSONObject().apply {
-                                put("cvik", s.cvikId); put("blok", s.blok); put("plan", s.planHodnota)
+                                put("cvik", s.cvikId); put("blok", s.blok); put("plan", s.planHodnota); put("meranie", s.meranie)
+                                put("zataz_kg", s.zatazKg ?: org.json.JSONObject.NULL)
                                 put("skutocne", s.skutocnaHodnota ?: org.json.JSONObject.NULL)
                                 put("rir", s.rir ?: org.json.JSONObject.NULL); put("preskocena", s.preskocena)
                                 put("ucastnik", s.ucastnikId); put("priznak", s.priznak)
@@ -583,6 +665,25 @@ class Repozitar(context: Context) {
                     put("epoch_den", t.epochDen); put("minuty_dna", t.minutyDna)
                     put("rebrik", t.rebrikId); put("uroven", t.uroven); put("hodnota", t.hodnota)
                 })
+            }
+        })
+        koren.put("dospeli", org.json.JSONArray().apply {
+            denik.vsetciUcastniciTok().first().forEach { u ->
+                put(org.json.JSONObject().apply {
+                    put("id", u.id); put("meno", u.meno); put("obmedzenia", u.obmedzenia); put("aktivny", u.aktivny)
+                    put("ciele", org.json.JSONArray(denik.aktivneCiele(u.id).map { it.kluc }))
+                    put("urovne", org.json.JSONObject().apply { urovne(u.id).forEach { (r, st) -> put(r, st) } })
+                })
+            }
+        })
+        koren.put("vlastne_treningy", org.json.JSONArray().apply {
+            denik.vlastneTreningyTok().first().forEach { t ->
+                put(org.json.JSONObject().apply { put("nazov", t.nazov); put("styl", t.styl); put("polozky", org.json.JSONArray(t.polozky)) })
+            }
+        })
+        koren.put("vlastne_cviky", org.json.JSONArray().apply {
+            denik.vlastneCviky().forEach { c ->
+                put(org.json.JSONObject().apply { put("id", c.id); put("nazov", c.nazov); put("meranie", c.meranie); put("popis", c.popis) })
             }
         })
         koren.put("miery", org.json.JSONArray().apply {
@@ -615,19 +716,21 @@ class Repozitar(context: Context) {
      * Na jeden cvik sa vráti najviac jeden rekord (najlepšia séria tréningu).
      */
     suspend fun rekordyTreningu(treningId: Long, ucastnikId: Long = 0): List<Rekord> {
-        val predtym = denik.maximaCvikov(treningId, ucastnikId).associate { it.cvikId to it.hodnota }
+        // S inou váhou sa opakovania porovnať nedajú - rekord je len voči rovnakej.
+        val predtym = denik.maximaCvikov(treningId, ucastnikId).associate { (it.cvikId to it.zatazKg) to it.hodnota }
         return denik.serieTreningu(treningId)
             .filter { !it.preskocena && it.skutocnaHodnota != null && it.ucastnikId == ucastnikId }
             // Rozohriatie a mobilita zapisujú plán ako skutočnosť - "rekord" by tam bol len vyšší plán.
-            .filter { it.blok in BLOKY_S_REKORDOM }
-            .groupBy { it.cvikId }
-            .mapNotNull { (cvikId, serie) ->
+            .filter { it.blok in BLOKY_S_REKORDOM && it.meranie != Meranie.CAS.kluc }
+            .groupBy { it.cvikId to it.zatazKg }
+            .mapNotNull { (kluc, serie) ->
+                val cvikId = kluc.first
                 val najlepsia = serie.maxBy { it.skutocnaHodnota!! }
-                val stare = predtym[cvikId] ?: return@mapNotNull null
+                val stare = predtym[kluc] ?: return@mapNotNull null
                 if (najlepsia.skutocnaHodnota!! <= stare) return@mapNotNull null
                 Rekord(
                     cvikId = cvikId,
-                    nazov = katalog.cvik(cvikId)?.nazov ?: cvikId,
+                    nazov = nazovCviku(cvikId),
                     rebrikId = najlepsia.rebrikId,
                     meranie = najlepsia.meranie,
                     hodnota = najlepsia.skutocnaHodnota,
@@ -639,17 +742,18 @@ class Repozitar(context: Context) {
 
     /** Posledné osobné rekordy naprieč históriou (najnovšie prvé). */
     suspend fun posledneRekordy(limit: Int = 8, ucastnikId: Long = 0): List<Rekord> {
-        val maxima = mutableMapOf<String, Int>()
+        val maxima = mutableMapOf<Pair<String, Double?>, Int>()
         val rekordy = mutableListOf<Rekord>()
         // Za jeden deň sa na cvik ráta len najlepšia séria - inak by každá séria bola "rekord".
-        for ((_, dennySet) in denik.vsetkyOdcviceneSerie(ucastnikId).filter { it.blok in BLOKY_S_REKORDOM }.groupBy { it.epochDen to it.cvikId }) {
+        for ((_, dennySet) in denik.vsetkyOdcviceneSerie(ucastnikId).filter { it.blok in BLOKY_S_REKORDOM && it.meranie != Meranie.CAS.kluc }.groupBy { Triple(it.epochDen, it.cvikId, it.zatazKg) }) {
             val najlepsia = dennySet.maxBy { it.skutocnaHodnota!! }
             val hodnota = najlepsia.skutocnaHodnota!!
-            val stare = maxima[najlepsia.cvikId]
+            val kluc = najlepsia.cvikId to najlepsia.zatazKg
+            val stare = maxima[kluc]
             if (stare != null && hodnota > stare) {
                 rekordy += Rekord(
                     cvikId = najlepsia.cvikId,
-                    nazov = katalog.cvik(najlepsia.cvikId)?.nazov ?: najlepsia.cvikId,
+                    nazov = nazovCviku(najlepsia.cvikId),
                     rebrikId = najlepsia.rebrikId,
                     meranie = najlepsia.meranie,
                     hodnota = hodnota,
@@ -657,7 +761,7 @@ class Repozitar(context: Context) {
                     epochDen = najlepsia.epochDen,
                 )
             }
-            if (stare == null || hodnota > stare) maxima[najlepsia.cvikId] = hodnota
+            if (stare == null || hodnota > stare) maxima[kluc] = hodnota
         }
         return rekordy.sortedByDescending { it.epochDen }.take(limit)
     }
@@ -698,6 +802,9 @@ private val BLOKY_S_REKORDOM = setOf("sila", "skill", "kondicia")
 /** Vlastné cviky majú id „vlastny-<id>" a falošný rebrík - do postupov sa nerátajú. */
 const val PREFIX_VLASTNY = "vlastny-"
 const val REBRIK_VLASTNE = "vlastne"
+
+/** Značka odľahčeného tréningu v poznámke - jeho dávky sa neberú ako východisko ďalších. */
+private const val POZNAMKA_DELOAD = "deload"
 
 /** Rebrík nácviku panvového dna (katalóg v3, obsah z rešerše 19.10.2026). */
 const val REBRIK_PANVOVE_DNO = "panvove-dno"

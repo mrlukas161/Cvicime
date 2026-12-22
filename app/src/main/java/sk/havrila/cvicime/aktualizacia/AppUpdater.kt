@@ -4,7 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import sk.havrila.cvicime.BuildConfig
@@ -38,17 +46,46 @@ object AppUpdater {
         val poznamky: String,
     )
 
+    /** Výsledok kontroly - „nie je novšia" sa líši od „kontrola zlyhala" (bez internetu). */
+    sealed interface Vysledok {
+        data object Najnovsia : Vysledok
+        data class Nova(val verzia: NovaVerzia) : Vysledok
+        data object Zlyhalo : Vysledok
+        /** Ladiaci build alebo kontrola už dnes prebehla. */
+        data object Preskocene : Vysledok
+    }
+
+    /** Tá istá kontrola bez rozlíšenia chyby - pre volajúcich, ktorým stačí „je nová, alebo nie". */
+    suspend fun zisti(context: Context, nasilu: Boolean): NovaVerzia? =
+        (skontroluj(context, nasilu) as? Vysledok.Nova)?.verzia
+
+    // Stav, ktorý prežije otočenie obrazovky (Activity sa vtedy znovu vytvorí, composable stav nie).
+    private val appRozsah = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _ponuka = MutableStateFlow<NovaVerzia?>(null)
+    /** Nájdená verzia, ktorú dialóg v MainActivity ponúka. */
+    val ponuka: StateFlow<NovaVerzia?> = _ponuka.asStateFlow()
+    private val _stahuje = MutableStateFlow(false)
+    val stahuje: StateFlow<Boolean> = _stahuje.asStateFlow()
+    private val _percenta = MutableStateFlow(0)
+    val percenta: StateFlow<Int> = _percenta.asStateFlow()
+    private val _chybaStiahnutia = MutableStateFlow<String?>(null)
+    val chybaStiahnutia: StateFlow<String?> = _chybaStiahnutia.asStateFlow()
+    @Volatile private var beziaceStiahnutie: Deferred<String?>? = null
+
+    fun ponukni(verzia: NovaVerzia) { _ponuka.value = verzia }
+    fun odlozPonuku() { _ponuka.value = null; _chybaStiahnutia.value = null }
+
     /**
-     * Vráti novú verziu, ak existuje. `nasilu = false` kontroluje najviac raz denne.
-     * Chyba siete nie je dôvod na hlásenie - appka funguje aj bez aktualizácií.
+     * Skontroluje novú verziu. `nasilu = false` kontroluje najviac raz denne.
+     * Čas poslednej kontroly sa zapíše až po úspešnej odpovedi - zlyhaná kontrola nesmie
+     * zablokovať ďalší pokus na celý deň.
      */
-    suspend fun zisti(context: Context, nasilu: Boolean): NovaVerzia? = withContext(Dispatchers.IO) {
-        if (BuildConfig.DEBUG) return@withContext null // ladiaci build má iný podpis, nedá sa cezeň inštalovať
+    suspend fun skontroluj(context: Context, nasilu: Boolean): Vysledok = withContext(Dispatchers.IO) {
+        if (BuildConfig.DEBUG) return@withContext Vysledok.Preskocene // ladiaci build má iný podpis, nedá sa cezeň inštalovať
 
         val prefs = Prefs(context)
         val teraz = System.currentTimeMillis()
-        if (!nasilu && teraz - prefs.poslednaKontrolaAktualizacie < DEN_MS) return@withContext null
-        prefs.poslednaKontrolaAktualizacie = teraz
+        if (!nasilu && teraz - prefs.poslednaKontrolaAktualizacie < DEN_MS) return@withContext Vysledok.Preskocene
 
         try {
             val spojenie = (URL(API).openConnection() as HttpURLConnection).apply {
@@ -59,30 +96,37 @@ object AppUpdater {
             }
             val kod = spojenie.responseCode
             if (kod != 200) {
-                // 404 na súkromnom repozitári je normálny stav, nie chyba appky.
-                Log.i(TAG, "GitHub vrátil $kod — aktualizácie sa preskakujú")
-                return@withContext null
+                Log.i(TAG, "GitHub vrátil $kod")
+                // 404 (súkromný repozitár / žiadne vydanie) je normálny stav = nič novšie; ostatné je chyba.
+                if (kod == 404) {
+                    prefs.poslednaKontrolaAktualizacie = teraz
+                    return@withContext Vysledok.Najnovsia
+                }
+                return@withContext Vysledok.Zlyhalo
             }
             val telo = spojenie.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(telo)
-            val prilohy = json.optJSONArray("assets") ?: return@withContext null
+            prefs.poslednaKontrolaAktualizacie = teraz // odpoveď prišla - kontrola sa počíta
+            val prilohy = json.optJSONArray("assets") ?: return@withContext Vysledok.Najnovsia
 
             for (i in 0 until prilohy.length()) {
                 val p = prilohy.getJSONObject(i)
                 val zhoda = NAZOV_APK.find(p.optString("name")) ?: continue
                 val kodVerzie = zhoda.groupValues[1].toIntOrNull() ?: continue
-                if (kodVerzie <= BuildConfig.VERSION_CODE) return@withContext null
-                return@withContext NovaVerzia(
-                    nazovVerzie = json.optString("tag_name").removePrefix("v").substringBefore("-build"),
-                    versionCode = kodVerzie,
-                    urlApk = p.optString("browser_download_url"),
-                    poznamky = json.optString("body").take(400),
+                if (kodVerzie <= BuildConfig.VERSION_CODE) return@withContext Vysledok.Najnovsia
+                return@withContext Vysledok.Nova(
+                    NovaVerzia(
+                        nazovVerzie = json.optString("tag_name").removePrefix("v").substringBefore("-build"),
+                        versionCode = kodVerzie,
+                        urlApk = p.optString("browser_download_url"),
+                        poznamky = json.optString("body").take(400),
+                    )
                 )
             }
-            null
+            Vysledok.Najnovsia
         } catch (t: Throwable) {
             Log.i(TAG, "Kontrola aktualizácie zlyhala: ${t.message}")
-            null
+            Vysledok.Zlyhalo
         }
     }
 
@@ -104,12 +148,39 @@ object AppUpdater {
         runCatching { context.startActivity(intent) }
     }
 
-    /** Stiahne APK do cache a otvorí systémový inštalátor. Všetko mimo hlavného vlákna. */
+    /**
+     * Stiahne APK do cache a otvorí systémový inštalátor. Beží v rozsahu appky, nie volajúceho:
+     * otočenie obrazovky zruší composable, ale nie sťahovanie. Druhé volanie počas sťahovania
+     * počká na to rozbehnuté. Priebeh je v [percenta].
+     */
     suspend fun stiahniANainstaluj(
         context: Context,
         verzia: NovaVerzia,
         priebeh: (Int) -> Unit = {},
+    ): String? {
+        val app = context.applicationContext
+        val beh = beziaceStiahnutie ?: appRozsah.async(start = CoroutineStart.LAZY) { stiahni(app, verzia, priebeh) }
+            .also { beziaceStiahnutie = it; it.start() } // LAZY: aby sa dokončenie nepredbehlo so zápisom
+        return beh.await()
+    }
+
+    /** To isté bez čakania na výsledok - výsledok sa ukáže cez [stahuje], [percenta] a [chybaStiahnutia]. */
+    fun stiahniANainstalujVPozadi(context: Context, verzia: NovaVerzia) {
+        val app = context.applicationContext
+        if (beziaceStiahnutie != null) return
+        val d = appRozsah.async(start = CoroutineStart.LAZY) { stiahni(app, verzia) {} }
+        beziaceStiahnutie = d
+        d.start()
+    }
+
+    private suspend fun stiahni(
+        context: Context,
+        verzia: NovaVerzia,
+        priebeh: (Int) -> Unit,
     ): String? = withContext(Dispatchers.IO) {
+        _stahuje.value = true
+        _percenta.value = 0
+        _chybaStiahnutia.value = null
         try {
             val priecinok = File(context.cacheDir, "aktualizacie").apply { mkdirs() }
             val subor = File(priecinok, "cvicime-${verzia.versionCode}.apk")
@@ -132,7 +203,11 @@ object AppUpdater {
                         if (n <= 0) break
                         vystup.write(buffer, 0, n)
                         stiahnute += n
-                        if (celkom > 0) priebeh(((stiahnute * 100) / celkom).toInt())
+                        if (celkom > 0) {
+                            val p = ((stiahnute * 100) / celkom).toInt()
+                            _percenta.value = p
+                            priebeh(p)
+                        }
                     }
                 }
             }
@@ -143,10 +218,16 @@ object AppUpdater {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             withContext(Dispatchers.Main) { context.startActivity(intent) }
+            _ponuka.value = null
             null
         } catch (t: Throwable) {
             Log.e(TAG, "Inštalácia zlyhala: ${t.message}", t)
-            "Nepodarilo sa: ${t.message}"
+            val text = "Nepodarilo sa: ${t.message}"
+            _chybaStiahnutia.value = text
+            text
+        } finally {
+            _stahuje.value = false
+            beziaceStiahnutie = null
         }
     }
 }

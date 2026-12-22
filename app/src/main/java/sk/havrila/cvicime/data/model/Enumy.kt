@@ -4,7 +4,12 @@ package sk.havrila.cvicime.data.model
 enum class Meranie(val kluc: String, val jednotka: String) {
     OPAKOVANIA("opakovania", "×"),
     VYDRZ("vydrz", "s"),
-    VZDIALENOST("vzdialenost", "m");
+    VZDIALENOST("vzdialenost", "m"),
+    /**
+     * Len v denníku, nie v katalógu: séria opakovaní cvičená na odpočet bez počítania. Hodnota sú
+     * sekundy práce - ráta sa do objemu, ale nie do dávok, stupňov ani rekordov (počet nikto nevie).
+     */
+    CAS("cas", "s");
 
     companion object {
         fun z(kluc: String): Meranie = entries.firstOrNull { it.kluc == kluc } ?: OPAKOVANIA

@@ -520,4 +520,62 @@ class GeneratorTest {
         val sila = Generator.zostav(vstup()).bloky.first { it.blok == Blok.SILA }
         assertTrue(sila.polozky.all { it.ciel == it.cvik.cielMin })
     }
+
+    // ---------------------------------------------------------------- 0.12: vlastné pauzy, na čas bez otázok, kruh
+
+    private val vlastnePauzy = VlastnePauzy(serieS = 45, parS = 10, kruhS = 5, koloS = 30)
+
+    @Test
+    fun `vlastne pauzy platia presne`() {
+        fun plan(styl: StylTreningu) = Generator.zostav(
+            vstup(minuty = 45, nastavenie = NastavenieTreningu(styl = styl, pauzy = DlzkaPauz.VLASTNE, vlastnePauzy = vlastnePauzy)),
+        )
+        val klasika = plan(StylTreningu.KLASIKA).bloky
+        assertTrue(klasika.filter { it.blok == Blok.SILA || it.blok == Blok.SKILL }.flatMap { it.polozky }.all { it.pauzaS == 45 })
+        val pary = plan(StylTreningu.PARY).bloky.first { it.blok == Blok.SILA }.polozky.filter { it.par != null }
+        assertTrue(pary.isNotEmpty() && pary.all { it.prechodS == 10 && it.pauzaS == 45 })
+        val kruh = plan(StylTreningu.KRUH).bloky.first { it.blok == Blok.KRUH }.polozky
+        assertTrue(kruh.all { it.prechodS == 5 && it.pauzaS == 30 })
+    }
+
+    @Test
+    fun `vlastne pauzy platia aj vo vlastnom treningu`() {
+        val polozky = listOf(cviky.getValue("kliky")[0] to VlastnaPolozka("kliky-1", serie = 3, ciel = 12))
+        val n = NastavenieTreningu(pauzy = DlzkaPauz.VLASTNE, vlastnePauzy = vlastnePauzy)
+        assertEquals(45, Generator.zVlastneho(StylTreningu.KLASIKA, polozky, n).bloky.single().polozky.single().pauzaS)
+        assertEquals(5, Generator.zVlastneho(StylTreningu.KRUH, polozky, n).bloky.single().polozky.single().prechodS)
+    }
+
+    @Test
+    fun `na cas a v kruhu sa trening na nic nepyta`() {
+        listOf(NastavenieTreningu(vsetkoNaCas = true), NastavenieTreningu(styl = StylTreningu.KRUH)).forEach { n ->
+            val kroky = Rozvrh.kroky(Generator.zostav(vstup(minuty = 45, nastavenie = n)))
+            assertTrue(kroky.none { Rozvrh.pytaSaPoSerii(it.blok, it.polozka) })
+        }
+        assertTrue(Rozvrh.kroky(Generator.zostav(vstup(minuty = 45))).any { Rozvrh.pytaSaPoSerii(it.blok, it.polozka) })
+    }
+
+    @Test
+    fun `striedanie nedava vedla seba cviky na tu istu partiu`() {
+        val a = listOf(
+            cvik("tlak", 1, "hrudnik:1.0,triceps:0.5"), cvik("tlak", 2, "hrudnik:1.0"),
+            cvik("tah", 1, "chrbat:1.0,biceps:0.5"), cvik("tah", 2, "chrbat:1.0"),
+            cvik("noha", 1, "stehna:1.0"), cvik("noha", 2, "stehna:1.0,zadok:1.0"),
+        )
+        val rad = Generator.zoradStriedavo(a) { it }
+        assertEquals(a.map { it.id }.toSet(), rad.map { it.id }.toSet())
+        (rad + rad.first()).zipWithNext { x, y -> assertTrue("${x.id} vedľa ${y.id}", x.rebrikId != y.rebrikId) }
+    }
+
+    @Test
+    fun `kruh vyplni zvoleny cas a kratsie pauzy daju viac prace`() {
+        // 25 min, 40 s práca, 10 s prechod, 60 s po kole
+        val (n, k) = Generator.rozmerKruhu(25 * 60, 40, 10, 60, 10)
+        val trvanie = k * (n * 40 + (n - 1) * 10) + (k - 1) * 60
+        assertTrue("$k × $n = $trvanie s", trvanie in 21 * 60..25 * 60)
+        val (n2, k2) = Generator.rozmerKruhu(25 * 60, 40, 5, 20, 10)
+        assertTrue(n2 * k2 >= n * k)
+        // malá ponuka cvikov nesmie zhodiť výpočet
+        assertEquals(3, Generator.rozmerKruhu(600, 40, 10, 60, 3).first)
+    }
 }

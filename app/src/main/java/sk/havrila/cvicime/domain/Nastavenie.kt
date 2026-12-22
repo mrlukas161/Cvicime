@@ -6,11 +6,31 @@ package sk.havrila.cvicime.domain
  */
 data class NastavenieTreningu(
     val styl: StylTreningu = StylTreningu.KLASIKA,
-    /** true = aj cviky na opakovania sa cvičia na odpočet [pracaS] (počet sa zapíše po sérii) */
+    /** true = aj cviky na opakovania sa cvičia na odpočet [pracaS]; po sérii sa appka na nič nepýta */
     val vsetkoNaCas: Boolean = false,
     val pracaS: Int = 40,
     val pauzy: DlzkaPauz = DlzkaPauz.AUTOMATICKY,
+    /** presné dĺžky pri [DlzkaPauz.VLASTNE] - pamätajú sa, aj keď je zvolené iné */
+    val vlastnePauzy: VlastnePauzy = VlastnePauzy(),
     val zrucnosti: PocetZrucnosti = PocetZrucnosti.DVE,
+) {
+    /**
+     * Celý tréning ide na odpočet a telefón sa medzi sériami nemusí chytiť do ruky: žiadna otázka
+     * na počet ani rezervu. Kto chce, aby sa dávky a stupne hýbali samy, cvičí na počet.
+     */
+    val celeNaCas: Boolean get() = vsetkoNaCas || styl == StylTreningu.KRUH
+}
+
+/** Pauzy nastavené používateľom, v sekundách. */
+data class VlastnePauzy(
+    /** medzi sériami (sila, zručnosť) a po celom páre */
+    val serieS: Int = 60,
+    /** medzi dvoma cvikmi páru */
+    val parS: Int = 15,
+    /** medzi cvikmi intenzívneho kruhu */
+    val kruhS: Int = 5,
+    /** po celom kole kruhu */
+    val koloS: Int = 45,
 )
 
 /** Koľko zručností (L-sit, stojka…) v jednom tréningu. */
@@ -36,8 +56,8 @@ enum class StylTreningu(val kluc: String, val nazov: String, val popis: String) 
     ),
     KRUH(
         "kruh", "Intenzívny kruh",
-        "Jednoduché cviky na čas dokola, takmer bez pauzy. Zdvihne tep a zacvičí, " +
-            "ale na maximálnu silu a zručnosti je lepšia Klasika alebo Páry. Najviac 2–3× do týždňa.",
+        "Cviky na čas dokola, skoro bez prestávky: každý ďalší zaťaží inú partiu, takže jedna " +
+            "oddychuje, kým druhá pracuje. Na maximálnu silu je lepšia Klasika alebo Páry. Najviac 2–3× do týždňa.",
     );
 
     companion object {
@@ -48,7 +68,9 @@ enum class StylTreningu(val kluc: String, val nazov: String, val popis: String) 
 enum class DlzkaPauz(val kluc: String, val nazov: String, val nasobok: Double) {
     KRATSIE("kratsie", "Kratšie", 0.67),
     AUTOMATICKY("auto", "Automaticky", 1.0),
-    DLHSIE("dlhsie", "Dlhšie", 1.33);
+    DLHSIE("dlhsie", "Dlhšie", 1.33),
+    /** presné sekundy z [VlastnePauzy] */
+    VLASTNE("vlastne", "Vlastné", 1.0);
 
     companion object {
         fun z(kluc: String?): DlzkaPauz = entries.firstOrNull { it.kluc == kluc } ?: AUTOMATICKY

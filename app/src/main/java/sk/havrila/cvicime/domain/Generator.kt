@@ -36,6 +36,8 @@ data class VstupGeneratora(
     val poslednyVykon: Map<String, List<SeriaEntity>> = emptyMap(),
     /** rebríky silového bloku z posledných dvoch tréningov - aby sa cviky striedali */
     val nedavneRebriky: Set<String> = emptySet(),
+    /** váha jednoručky na dnes; null = cvik je bez jednoručiek */
+    val zatazCviku: (CvikEntity) -> Double? = { null },
 )
 
 data class PlanPolozka(
@@ -55,6 +57,10 @@ data class PlanPolozka(
     val par: Int? = null,
     /** oddych po sérii, keď ďalej ide druhý cvik páru alebo ďalšie stanovište kruhu */
     val prechodS: Int = 0,
+    /** celý tréning ide na čas - ani po výdrži sa appka nepýta (viď [Rozvrh.pytaSaPoSerii]) */
+    val bezOtazky: Boolean = false,
+    /** váha jednej jednoručky; null = bez záťaže */
+    val zatazKg: Double? = null,
 )
 
 data class PlanBloku(val blok: Blok, val polozky: List<PlanPolozka>)
@@ -153,14 +159,38 @@ object Generator {
     private fun upravPodlaNastavenia(v: VstupGeneratora, bloky: List<PlanBloku>): List<PlanBloku> {
         val n = v.nastavenie
         return bloky.map { b ->
-            b.copy(polozky = b.polozky.map { p ->
-                val naCas = p.naCasS ?: if (n.vsetkoNaCas && Meranie.z(p.cvik.meranie) != Meranie.VYDRZ) n.pracaS else null
-                p.copy(
-                    naCasS = naCas,
-                    pauzaS = upravPauzu(p.pauzaS, n.pauzy),
-                    prechodS = upravPauzu(p.prechodS, n.pauzy),
-                )
+            b.copy(polozky = jednaVahaVKruhu(b.blok, b.polozky.map { it.copy(zatazKg = v.zatazCviku(it.cvik)) }).map { p ->
+                val naCas = p.naCasS ?: if (n.celeNaCas && Meranie.z(p.cvik.meranie) != Meranie.VYDRZ) n.pracaS else null
+                sPauzami(b.blok, p, n).copy(naCasS = naCas, bezOtazky = n.celeNaCas)
             })
+        }
+    }
+
+    /**
+     * V kruhu je medzi cvikmi pár sekúnd - na prekladanie kotúčov niet kedy. Preto majú všetky
+     * jeho cviky s jednoručkami rovnakú váhu, tú najľahšiu z nich.
+     */
+    private fun <T : PlanPolozka?> jednaVahaVKruhu(blok: Blok, polozky: List<T>): List<T> {
+        if (blok != Blok.KRUH) return polozky
+        val najlahsia = polozky.mapNotNull { it?.zatazKg }.minOrNull() ?: return polozky
+        @Suppress("UNCHECKED_CAST")
+        return polozky.map { p -> if (p?.zatazKg != null) p.copy(zatazKg = najlahsia) as T else p }
+    }
+
+    /**
+     * Pauzy podľa voľby v „Ako dnes". Vlastné dĺžky platia presne pre silu, zručnosť, páry a kruh;
+     * krátke pauzy kondície sa nimi môžu len skrátiť a rozohriatie s mobilitou ostávajú, ako sú.
+     */
+    private fun sPauzami(blok: Blok, p: PlanPolozka, n: NastavenieTreningu): PlanPolozka {
+        if (n.pauzy != DlzkaPauz.VLASTNE) {
+            return p.copy(pauzaS = upravPauzu(p.pauzaS, n.pauzy), prechodS = upravPauzu(p.prechodS, n.pauzy))
+        }
+        val v = n.vlastnePauzy
+        return when (blok) {
+            Blok.SILA, Blok.SKILL -> p.copy(pauzaS = v.serieS, prechodS = if (p.par != null) v.parS else p.prechodS)
+            Blok.KRUH -> p.copy(pauzaS = v.koloS, prechodS = v.kruhS)
+            Blok.KONDICIA -> p.copy(pauzaS = minOf(p.pauzaS, v.serieS))
+            Blok.ROZOHRIATIE, Blok.MOBILITA -> p
         }
     }
 
@@ -170,7 +200,12 @@ object Generator {
      * Plán z vlastného tréningu (šablóny): presne tie cviky, série a dávky, ktoré si uložil.
      * Štýl rozhodne o poradí: kruh = kolá so stanovišťami, páry = striedanie, klasika = série za sebou.
      */
-    fun zVlastneho(styl: StylTreningu, polozky: List<Pair<CvikEntity, VlastnaPolozka>>): PlanTreningu {
+    fun zVlastneho(
+        styl: StylTreningu,
+        polozky: List<Pair<CvikEntity, VlastnaPolozka>>,
+        nastavenie: NastavenieTreningu = NastavenieTreningu(),
+        zatazCviku: (CvikEntity) -> Double? = { null },
+    ): PlanTreningu {
         val plan = polozky.map { (cvik, vp) ->
             PlanPolozka(
                 cvik = cvik,
@@ -189,7 +224,15 @@ object Generator {
             StylTreningu.PARY -> PlanBloku(Blok.SILA, sparuj(plan, mutableListOf()))
             StylTreningu.KLASIKA -> PlanBloku(Blok.SILA, plan)
         }
-        val p = PlanTreningu(listOfNotNull(blok.takeIf { it.polozky.isNotEmpty() }), 0, emptyList(), false)
+        // Cviky, série a dávky sú presne tie uložené; pauzy sa riadia voľbou v „Ako dnes".
+        // Pri klasike sa násobok nepoužije - uložená pauza už mohla byť raz skrátená.
+        val sPauzou = blok.copy(
+            polozky = jednaVahaVKruhu(blok.blok, blok.polozky.map { it.copy(zatazKg = zatazCviku(it.cvik)) }).map {
+                val upravena = if (styl == StylTreningu.KLASIKA && nastavenie.pauzy != DlzkaPauz.VLASTNE) it else sPauzami(blok.blok, it, nastavenie)
+                upravena.copy(bezOtazky = nastavenie.vsetkoNaCas)
+            },
+        )
+        val p = PlanTreningu(listOfNotNull(sPauzou.takeIf { it.polozky.isNotEmpty() }), 0, emptyList(), false)
         return p.copy(odhadMinut = Rozvrh.odhadMinut(Rozvrh.kroky(p)))
     }
 
@@ -224,7 +267,7 @@ object Generator {
                                 rebrikNazov = rebrik.nazov,
                                 serie = 3,
                                 ciel = cielPre(v, cvik, konzervativne = true),
-                naposledy = naposledy(v, cvik),
+                                naposledy = naposledy(v, cvik),
                                 pauzaS = Pravidla.PAUZA_SKILL_S,
                                 cielRir = Pravidla.CIEL_RIR_SKILL,
                             ),
@@ -333,7 +376,7 @@ object Generator {
                 }
             }
         }
-        return PlanPartnera(bloky)
+        return PlanPartnera(bloky.mapValues { (blok, polozky) -> jednaVahaVKruhu(blok, polozky) })
     }
 
     private fun najdiNahradu(
@@ -389,9 +432,9 @@ object Generator {
             else -> if (vydrz) 30 else cvik.cielMin
         }
         val naCas = when {
-            vydrz -> null
             blok == Blok.KRUH -> praca
-            v.nastavenie.vsetkoNaCas -> praca
+            vydrz -> null
+            v.nastavenie.celeNaCas -> praca
             else -> null
         }
         return hlavna.copy(
@@ -402,6 +445,8 @@ object Generator {
             naCasS = naCas,
             cielRir = if (blok == Blok.SKILL) Pravidla.CIEL_RIR_SKILL else hlavna.cielRir,
             naposledy = naposledy(v, cvik),
+            zatazKg = v.zatazCviku(cvik),
+            bezOtazky = v.nastavenie.celeNaCas,
         )
     }
 
@@ -495,12 +540,8 @@ object Generator {
         val praca = v.nastavenie.pracaS
         val naKruhMin = (v.dostupneMinuty - rozpocet.rozohriatieMin - rozpocet.mobilitaMin -
             (if (skill.isNotEmpty()) 5 else 0)).coerceAtLeast(5)
-        val stanovisko = praca + Pravidla.PRECHOD_KRUH_S
-        // počet stanovíšť a kôl tak, aby sa zmestili do času: najprv 2 kolá, pri dlhšom tréningu 3
-        var kola = if (naKruhMin >= 18) 3 else 2
-        var pocet = ((naKruhMin * 60 / kola - Pravidla.PAUZA_KOLO_S) / stanovisko).coerceIn(6, 10)
-        if (kola == 3 && pocet < 7) { kola = 2; pocet = ((naKruhMin * 60 / kola - Pravidla.PAUZA_KOLO_S) / stanovisko).coerceIn(6, 10) }
-
+        // Skutočné pauzy (aj vlastné) - podľa nich sa počíta, koľko sa zmestí.
+        val vzor = sPauzami(Blok.KRUH, VZOR_KRUHU, v.nastavenie)
         val nahoda = kotlin.random.Random(v.dnesEpochDen)
         val podlaSkupiny = dostupneCviky(v, null)
             .filter { (r, _) -> r.id !in MIMO_KRUHU }
@@ -509,12 +550,19 @@ object Generator {
             .filter { (r, _) -> Skupina.z(r.skupina) in setOf(Skupina.TLAK, Skupina.TAH, Skupina.NOHY, Skupina.STRED) }
             .shuffled(nahoda)
             .groupBy { Skupina.z(it.first.skupina) }
-        // na tep: 1-2 kardio cviky z rozohriatia (vysoké kolená a pod.), len tie na výdrž
-        val kardio = zasobnikCvikov(v, Skupina.ROZOHRIATIE)
+        val kandidatovNaKardio = zasobnikCvikov(v, Skupina.ROZOHRIATIE)
             .filter { Meranie.z(it.second.meranie) == Meranie.VYDRZ }
             .shuffled(nahoda)
-            .take(if (pocet >= 8) 2 else 1)
-        // striedanie partií: nohy, tlak, stred, ťah... aby jedna partia neodpočívala len cez prechod
+        val (pocet, kola) = rozmerKruhu(
+            sekund = naKruhMin * 60,
+            praca = praca,
+            prechod = vzor.prechodS,
+            pauzaKola = vzor.pauzaS,
+            kDispozicii = podlaSkupiny.values.sumOf { it.size } + minOf(2, kandidatovNaKardio.size),
+        )
+        // na tep: 1-2 kardio cviky z rozohriatia (vysoké kolená a pod.), len tie na výdrž
+        val kardio = kandidatovNaKardio.take(if (pocet >= 8) 2 else 1)
+        // Výber: z každej skupiny postupne, aby v kruhu boli zastúpené všetky.
         val poradie = listOf(Skupina.NOHY, Skupina.TLAK, Skupina.STRED, Skupina.TAH)
         val vybrane = mutableListOf<Pair<RebrikEntity, CvikEntity>>()
         val fronty = poradie.associateWith { (podlaSkupiny[it] ?: emptyList()).toMutableList() }
@@ -529,7 +577,9 @@ object Generator {
             if (kardioIdx < kardio.size && vybrane.size < pocet) { vybrane += kardio[kardioIdx++]; pridane = true }
             if (!pridane) break
         }
-        val kruh = vybrane.map { (rebrik, cvik) ->
+        // Poradie: susedné stanovištia na iné partie - vtedy kruh ide skoro bez prestávky.
+        val zoradene = zoradStriedavo(vybrane) { it.second }
+        val kruh = zoradene.map { (rebrik, cvik) ->
             PlanPolozka(
                 cvik = cvik,
                 rebrikId = rebrik.id,
@@ -538,12 +588,14 @@ object Generator {
                 ciel = if (Meranie.z(cvik.meranie) == Meranie.VYDRZ) praca else cvik.cielMin,
                 pauzaS = Pravidla.PAUZA_KOLO_S,
                 cielRir = 2,
-                naCasS = if (Meranie.z(cvik.meranie) == Meranie.VYDRZ) null else praca,
+                // Aj výdrž beží presne [praca] sekúnd (jednostranná s výmenou strán v polovici).
+                naCasS = praca,
                 prechodS = Pravidla.PRECHOD_KRUH_S,
             )
         }
-        zdovodnenie += "Intenzívny kruh: ${kruh.size} stanovíšť × $kola kolá, $praca s práca a ${Pravidla.PRECHOD_KRUH_S} s prechod. " +
-            "Zdvihne tep a zacvičí (meta-analýzy: VO₂max +6 %), ale na maximálnu silu a zručnosti je lepšia Klasika či Páry."
+        zdovodnenie += "Intenzívny kruh: $kola × ${kruh.size} cvikov, $praca s práca a ${vzor.prechodS} s prechod. " +
+            "Po sebe idú cviky na iné partie, preto stačí krátky prechod. Zdvihne tep (meta-analýzy: VO₂max +6 %), " +
+            "na maximálnu silu a zručnosti je lepšia Klasika či Páry."
         if (v.vylucitZnacky.isNotEmpty()) zdovodnenie += "Cviky, ktoré tvoje obmedzenia vylučujú, sa do kruhu nedostali."
         val bloky = listOfNotNull(
             rozohriatie.takeIf { it.isNotEmpty() }?.let { PlanBloku(Blok.ROZOHRIATIE, it) },
@@ -552,6 +604,58 @@ object Generator {
             mobilita.takeIf { it.isNotEmpty() }?.let { PlanBloku(Blok.MOBILITA, it) },
         )
         return dokonci(v, bloky, zdovodnenie)
+    }
+
+    /** Položka len na zistenie pauz kruhu podľa nastavenia. */
+    private val VZOR_KRUHU = PlanPolozka(
+        cvik = CvikEntity(
+            id = "", rebrikId = "", uroven = 1, nazov = "", meranie = "opakovania", cielMin = 1, cielMax = 1,
+            naradie = "", partie = "", cue = "", chyby = "",
+        ),
+        rebrikId = "", rebrikNazov = "", serie = 1, ciel = 1,
+        pauzaS = Pravidla.PAUZA_KOLO_S, cielRir = 2, prechodS = Pravidla.PRECHOD_KRUH_S,
+    )
+
+    /**
+     * Koľko stanovíšť a kôl vyplní daný čas čo najlepšie (stanovištia, kolá). Prednosť má kruh
+     * okolo ôsmich stanovíšť; kolá 2-4, jedno len keď sa dve nezmestia.
+     */
+    internal fun rozmerKruhu(sekund: Int, praca: Int, prechod: Int, pauzaKola: Int, kDispozicii: Int): Pair<Int, Int> {
+        val najviac = kDispozicii.coerceIn(1, 10)
+        fun trvanie(n: Int, k: Int) = k * (n * praca + (n - 1) * prechod) + (k - 1) * pauzaKola
+        val moznosti = (minOf(5, najviac)..najviac).flatMap { n -> (1..4).map { k -> n to k } }
+            .filter { (n, k) -> trvanie(n, k) <= sekund }
+        val vhodne = moznosti.filter { it.second >= 2 }.ifEmpty { moznosti }
+        // Nevyužitý čas sa hodnotí po minútach, aby o tvare kruhu nerozhodlo pár sekúnd.
+        return vhodne.minWithOrNull(
+            compareBy({ (n, k) -> (sekund - trvanie(n, k)) / 60 }, { (n, _) -> kotlin.math.abs(n - 8) }, { it.second }),
+        ) ?: (minOf(5, najviac) to 1)
+    }
+
+    /**
+     * Zoradí cviky kruhu tak, aby susedné (aj posledný s prvým, lebo kolo ide dokola) mali čo
+     * najmenej spoločných partií: najprv vždy najmenej podobný ďalší, potom výmeny dvojíc, kým
+     * pomáhajú. Prekrytie sa umocňuje - jedno veľké je horšie než dve malé. Deterministické.
+     */
+    fun <T> zoradStriedavo(polozky: List<T>, cvik: (T) -> CvikEntity): List<T> {
+        if (polozky.size < 3) return polozky
+        val n = polozky.size
+        val cena = Array(n) { i -> DoubleArray(n) { j -> prekrytie(cvik(polozky[i]), cvik(polozky[j])).let { it * it } } }
+        fun spolu(rad: List<Int>) = rad.indices.sumOf { cena[rad[it]][rad[(it + 1) % n]] }
+        val zvysok = polozky.indices.toMutableList()
+        var rad = mutableListOf(zvysok.removeAt(0))
+        while (zvysok.isNotEmpty()) rad += zvysok.removeAt(zvysok.indices.minByOrNull { cena[rad.last()][zvysok[it]] }!!)
+        var najlepsia = spolu(rad)
+        var zlepsilo = true
+        while (zlepsilo) {
+            zlepsilo = false
+            for (i in 0 until n) for (j in i + 1 until n) {
+                val skuska = rad.toMutableList().also { it[i] = rad[j]; it[j] = rad[i] }
+                val c = spolu(skuska)
+                if (c < najlepsia - 1e-9) { rad = skuska; najlepsia = c; zlepsilo = true }
+            }
+        }
+        return rad.map { polozky[it] }
     }
 
     // ---------------------------------------------------------------- rozpočet času
@@ -744,7 +848,7 @@ object Generator {
                 "tento týždeň jej chýba najviac sérií do cieľa."
         }
         zdovodnenie += "Pauzy podľa cviku: 60 s pri doplnkoch (lýtka, stred), 90 s bežne, 2–2,5 min pri " +
-            "najťažších stupňoch. Kratšie si ich nastavíš v „Ako dnes“ → Pauzy."
+            "najťažších stupňoch. Vlastné si nastavíš v „Ako dnes“ → Pauzy."
 
         return vybrane
     }
@@ -955,7 +1059,10 @@ object Generator {
     private fun cielPre(v: VstupGeneratora, cvik: CvikEntity, konzervativne: Boolean): Int {
         val zaklad = cielProCvik(cvik, konzervativne)
         val posledne = v.poslednyVykon[cvik.id].orEmpty()
-        val ciel = Pravidla.dalsiCiel(cvik, posledne, zaklad)
+        // Ťažšia jednoručka než naposledy = znova od spodku pásma (dvojitá progresia).
+        val vaha = v.zatazCviku(cvik)
+        val poslednaVaha = posledne.lastOrNull()?.zatazKg
+        val ciel = if (vaha != null && poslednaVaha != null && vaha > poslednaVaha) zaklad else Pravidla.dalsiCiel(cvik, posledne, zaklad)
         return if (v.deload) minOf(ciel, zaklad) else ciel
     }
 

@@ -1,6 +1,7 @@
 package sk.havrila.cvicime.ui.obrazovky
 
 import android.app.Application
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import sk.havrila.cvicime.data.PREFIX_VLASTNY
 import sk.havrila.cvicime.data.Repozitar
 import sk.havrila.cvicime.data.denik.VlastnyCvikEntity
 import sk.havrila.cvicime.data.katalog.CvikEntity
+import sk.havrila.cvicime.domain.Generator
 import sk.havrila.cvicime.domain.Pravidla
 import sk.havrila.cvicime.domain.StylTreningu
 import sk.havrila.cvicime.domain.VlastnaPolozka
@@ -67,6 +69,9 @@ import sk.havrila.cvicime.ui.komponenty.rememberHaptika
 
 /** Riadok editora: položka + cvik (kvôli názvu a meraniu). */
 data class RiadokVlastneho(val polozka: VlastnaPolozka, val cvik: CvikEntity)
+
+/** Uložený stav editora - podľa neho sa pozná, či sú neuložené zmeny. */
+data class PovodnyVlastny(val nazov: String, val styl: StylTreningu, val polozky: List<VlastnaPolozka>)
 
 class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
 
@@ -83,8 +88,14 @@ class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
     private val _ponuka = MutableStateFlow<List<CvikEntity>>(emptyList())
     val ponuka = _ponuka.asStateFlow()
 
+    private val _povodne = MutableStateFlow(PovodnyVlastny("", StylTreningu.KLASIKA, emptyList()))
+    val povodne = _povodne.asStateFlow()
+
     private var id = 0L
     private var nacitane = false
+
+    /** Poistka proti dvojitému ťuknutiu na Uložiť / Zmazať (inak by vznikli dva tréningy). */
+    private var zaneprazdneny = false
 
     fun nacitaj(id: Long) {
         if (nacitane) return
@@ -98,6 +109,7 @@ class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
                 _styl.value = StylTreningu.z(t.styl)
                 _riadky.value = repo.polozkyVlastneho(t).mapNotNull { p -> repo.cvikPreVlastny(p.cvikId)?.let { RiadokVlastneho(p, it) } }
             }
+            _povodne.value = PovodnyVlastny(_nazov.value, _styl.value, _riadky.value.map { it.polozka })
         }
     }
 
@@ -108,7 +120,25 @@ class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun nazov(n: String) { _nazov.value = n.take(40) }
-    fun styl(s: StylTreningu) { _styl.value = s }
+    fun styl(s: StylTreningu) {
+        _styl.value = s
+        // V kruhu majú všetky cviky rovnaký počet kôl - zjednotiť podľa prvého.
+        if (s == StylTreningu.KRUH) kola(0)
+    }
+
+    /** Počet kôl kruhu = série prvej položky (všetky sú rovnaké); bez cvikov predvolené 3. */
+    fun kola(): Int = _riadky.value.firstOrNull()?.polozka?.serie ?: 3
+
+    /** Zmení počet kôl všetkým položkám naraz (d = 0 len zjednotí). */
+    fun kola(d: Int) {
+        val k = (kola() + d).coerceIn(1, 10)
+        _riadky.value = _riadky.value.map { it.copy(polozka = it.polozka.copy(serie = k)) }
+    }
+
+    /** Kruh: susedné cviky zaťažia iné partie. */
+    fun striedajPartie() {
+        _riadky.value = Generator.zoradStriedavo(_riadky.value) { it.cvik }
+    }
 
     fun pridaj(cvik: CvikEntity) {
         val vydrz = cvik.meranie == "vydrz"
@@ -118,7 +148,9 @@ class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
             vlastny -> if (vydrz) 30 else 10
             else -> (cvik.cielMin + cvik.cielMax) / 2
         }.coerceAtLeast(1)
-        _riadky.value = _riadky.value + RiadokVlastneho(VlastnaPolozka(cvik.id, 3, ciel, pauzaS = Pravidla.PAUZA_SILA_S), cvik)
+        // V kruhu nový cvik preberie spoločný počet kôl.
+        val serie = if (_styl.value == StylTreningu.KRUH) kola() else 3
+        _riadky.value = _riadky.value + RiadokVlastneho(VlastnaPolozka(cvik.id, serie, ciel, pauzaS = Pravidla.PAUZA_SILA_S), cvik)
     }
 
     fun uprav(i: Int, zmena: (VlastnaPolozka) -> VlastnaPolozka) {
@@ -144,15 +176,29 @@ class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun uloz(hotovo: () -> Unit) {
+        if (zaneprazdneny) return
+        zaneprazdneny = true
         viewModelScope.launch {
-            repo.ulozVlastnyTrening(id, _nazov.value.trim().ifBlank { "Môj tréning" }, _styl.value, _riadky.value.map { it.polozka })
+            try {
+                repo.ulozVlastnyTrening(id, _nazov.value.trim().ifBlank { "Môj tréning" }, _styl.value, _riadky.value.map { it.polozka })
+            } catch (e: Exception) {
+                zaneprazdneny = false
+                throw e
+            }
             hotovo()
         }
     }
 
     fun zmaz(hotovo: () -> Unit) {
+        if (zaneprazdneny) return
+        zaneprazdneny = true
         viewModelScope.launch {
-            if (id > 0) repo.zmazVlastnyTrening(id)
+            try {
+                if (id > 0) repo.zmazVlastnyTrening(id)
+            } catch (e: Exception) {
+                zaneprazdneny = false
+                throw e
+            }
             hotovo()
         }
     }
@@ -165,6 +211,9 @@ class VlastnyTreningModel(app: Application) : AndroidViewModel(app) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VlastnyTreningObrazovka(id: Long, spat: () -> Unit, model: VlastnyTreningModel = viewModel()) {
+    // Späť sa zavolá najviac raz (dvojité ťuknutie by vyhodilo aj Domov z navigácie).
+    var odchadza by remember { mutableStateOf(false) }
+    val odist: () -> Unit = { if (!odchadza) { odchadza = true; spat() } }
     LaunchedEffect(id) { model.nacitaj(id) }
     val nazov by model.nazov.collectAsStateWithLifecycle()
     val styl by model.styl.collectAsStateWithLifecycle()
@@ -173,11 +222,17 @@ fun VlastnyTreningObrazovka(id: Long, spat: () -> Unit, model: VlastnyTreningMod
     var vyber by rememberSaveable { mutableStateOf(false) }
     var novy by rememberSaveable { mutableStateOf(false) }
     var mazat by rememberSaveable { mutableStateOf(false) }
+    var zahodit by rememberSaveable { mutableStateOf(false) }
+    val povodne by model.povodne.collectAsStateWithLifecycle()
+    val zmenene = nazov != povodne.nazov || styl != povodne.styl || riadky.map { it.polozka } != povodne.polozky
     val haptika = rememberHaptika()
+    // Neuložené zmeny sa nezahodia potichu - najprv sa opýtať (šípka aj systémové Späť).
+    val naSpat: () -> Unit = { if (zmenene) { zahodit = true } else { odist() } }
+    BackHandler { naSpat() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = spat) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Späť") }
+            IconButton(onClick = { naSpat() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Späť") }
             Text(if (id > 0) "Upraviť tréning" else "Nový tréning", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             if (id > 0) {
                 IconButton(onClick = { mazat = true }) { Icon(Icons.Rounded.Delete, contentDescription = "Zmazať tréning") }
@@ -199,6 +254,26 @@ fun VlastnyTreningObrazovka(id: Long, spat: () -> Unit, model: VlastnyTreningMod
                     }
                 }
                 Text(styl.popis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Dĺžku páuz nastavíš na obrazovke Dnes v karte Ako dnes → Pauzy → Vlastné.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                if (styl == StylTreningu.KRUH) {
+                    // Spoločný počet kôl pre všetky cviky kruhu.
+                    Pocitadlo("kolá", riadky.firstOrNull()?.polozka?.serie ?: 3, 1) { d -> model.kola(d) }
+                    if (riadky.size >= 3) {
+                        OutlinedButton(onClick = { haptika.tik(); model.striedajPartie() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("Striedať partie")
+                        }
+                        Text(
+                            "Zoradí cviky tak, aby susedné zaťažili iné partie - jedna oddychuje, kým druhá pracuje.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 NadpisSekcie("Cviky")
             }
             itemsIndexed(riadky) { i, r ->
@@ -225,7 +300,7 @@ fun VlastnyTreningObrazovka(id: Long, spat: () -> Unit, model: VlastnyTreningMod
             }
         }
         Spacer(Modifier.height(8.dp))
-        VelkeTlacidlo(text = "Uložiť", onClick = { model.uloz(spat) }, enabled = riadky.isNotEmpty())
+        VelkeTlacidlo(text = "Uložiť", onClick = { model.uloz(odist) }, enabled = riadky.isNotEmpty())
     }
 
     if (vyber) VyberCviku(ponuka, zavri = { vyber = false }, naVyber = { model.pridaj(it); vyber = false })
@@ -235,8 +310,17 @@ fun VlastnyTreningObrazovka(id: Long, spat: () -> Unit, model: VlastnyTreningMod
             onDismissRequest = { mazat = false },
             title = { Text("Zmazať tréning?") },
             text = { Text("Šablóna sa zmaže. Odcvičené tréningy v histórii ostanú.") },
-            confirmButton = { TextButton(onClick = { model.zmaz(spat) }) { Text("Zmazať") } },
+            confirmButton = { TextButton(onClick = { model.zmaz(odist) }) { Text("Zmazať") } },
             dismissButton = { TextButton(onClick = { mazat = false }) { Text("Nechať") } },
+        )
+    }
+    if (zahodit) {
+        AlertDialog(
+            onDismissRequest = { zahodit = false },
+            title = { Text("Zahodiť zmeny?") },
+            text = { Text("Tréning máš upravený a neuložený.") },
+            confirmButton = { TextButton(onClick = { zahodit = false; odist() }) { Text("Zahodiť") } },
+            dismissButton = { TextButton(onClick = { zahodit = false }) { Text("Ostať") } },
         )
     }
 }
@@ -269,8 +353,11 @@ private fun RiadokEditora(
             IconButton(onClick = naOdober) { Icon(Icons.Rounded.Delete, contentDescription = "Odobrať") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pocitadlo(if (kruh) "kolá" else "série", p.serie, 1) { d -> naZmenu { it.copy(serie = (it.serie + d).coerceIn(1, 10)) } }
-            Spacer(Modifier.width(12.dp))
+            // V kruhu je počet kôl spoločný (nad zoznamom), pri riadku sa neukazuje.
+            if (!kruh) {
+                Pocitadlo("série", p.serie, 1) { d -> naZmenu { it.copy(serie = (it.serie + d).coerceIn(1, 10)) } }
+                Spacer(Modifier.width(12.dp))
+            }
             if (naCas) {
                 val s = p.naCasS ?: p.ciel
                 Pocitadlo("sekúnd", s, 5) { d ->

@@ -36,12 +36,19 @@ class TreningService : Service() {
                 zastav(startId)
                 return START_NOT_STICKY
             }
+            AKCIA_UKONCIT -> {
+                // Ukončiť z notifikácie = to isté ako v prehrávači: uzavrie tréning aj so súhrnom.
+                val ukonci = naUkoncenie
+                if (ukonci != null) ukonci() else zastav(startId)
+                return START_NOT_STICKY
+            }
         }
 
         val popis = intent?.getStringExtra(EXTRA_POPIS) ?: "Prebieha tréning"
         spustiVPopredi(popis)
         drzBdely()
-        return START_STICKY
+        // Bez prehrávača nemá služba čo strážiť - po zabití procesu sa nemá sama obnoviť.
+        return START_NOT_STICKY
     }
 
     private fun spustiVPopredi(popis: String) {
@@ -65,7 +72,7 @@ class TreningService : Service() {
         val stop = PendingIntent.getService(
             this,
             1,
-            Intent(this, TreningService::class.java).setAction(AKCIA_STOP),
+            Intent(this, TreningService::class.java).setAction(AKCIA_UKONCIT),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CvicimeApp.KANAL_TRENING)
@@ -110,7 +117,12 @@ class TreningService : Service() {
     companion object {
         private const val ID_OZNAMENIA = 1001
         private const val AKCIA_STOP = "sk.havrila.cvicime.STOP_TRENING"
+        private const val AKCIA_UKONCIT = "sk.havrila.cvicime.UKONCIT_TRENING"
         private const val EXTRA_POPIS = "popis"
+
+        /** Nastavuje model prehrávača, kým tréning beží. */
+        @Volatile
+        var naUkoncenie: (() -> Unit)? = null
 
         fun spusti(context: Context, popis: String) {
             val i = Intent(context, TreningService::class.java).putExtra(EXTRA_POPIS, popis)

@@ -1,5 +1,6 @@
 package sk.havrila.cvicime.ui.obrazovky
 
+import sk.havrila.cvicime.ui.komponenty.formatujKilogramy
 import android.app.Application
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -81,6 +82,7 @@ data class RiadokSerie(
     val skutocna: Int?,
     val rir: Int?,
     val preskocena: Boolean,
+    val zatazKg: Double? = null,
     /** séria je osobný rekord svojho cvičiaceho (najlepšia séria dňa nad doterajším maximom cviku) */
     val rekord: Boolean,
     /** kto sériu odcvičil: 0 = hlavný používateľ, inak id ďalšieho dospelého */
@@ -149,12 +151,13 @@ class HistoriaModel(app: Application) : AndroidViewModel(app) {
                 RiadokSerie(
                     blok = Blok.z(s.blok),
                     cvikId = s.cvikId,
-                    cvikNazov = nazvyCvikov.getOrPut(s.cvikId) { repo.katalog.cvik(s.cvikId)?.nazov ?: s.cvikId },
+                    cvikNazov = nazvyCvikov.getOrPut(s.cvikId) { repo.nazovCviku(s.cvikId) }, // názov, nie id (aj vlastné cviky)
                     meranie = s.meranie,
                     plan = s.planHodnota,
                     skutocna = s.skutocnaHodnota,
                     rir = s.rir,
                     preskocena = s.preskocena,
+                    zatazKg = s.zatazKg,
                     rekord = s.id in rekordneSerie,
                     ucastnikId = s.ucastnikId,
                 )
@@ -493,7 +496,12 @@ private fun RiadokSerieDetail(poradie: Int, s: RiadokSerie, farba: Color) {
 private fun popisSerie(s: RiadokSerie): String {
     val casti = mutableListOf<String>()
     val skutocna = s.skutocna
-    casti += if (skutocna == null || skutocna == s.plan) "podľa plánu" else "plán ${formatujHodnotu(s.plan, s.meranie)}"
+    s.zatazKg?.let { casti += formatujKilogramy(it) }
+    casti += when {
+        s.meranie == "cas" -> "na čas" // séria na čas nemá počet opakovaní, ktorý by sa dal porovnať s plánom
+        skutocna == null || skutocna == s.plan -> "podľa plánu"
+        else -> "plán ${formatujHodnotu(s.plan, s.meranie)}"
+    }
     when (s.rir) {
         0 -> casti += "na doraz"
         1 -> casti += "v zálohe 1–2"

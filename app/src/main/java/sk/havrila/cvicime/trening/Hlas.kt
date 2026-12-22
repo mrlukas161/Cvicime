@@ -104,10 +104,10 @@ class Hlas(context: Context) {
      * Povie otázku a počká, kým ju dohovorí (aby mikrofón nepočul appku samu seba).
      * Keď hlas nie je, vráti sa hneď.
      */
-    suspend fun povedzAPockaj(text: String, zapnuty: Boolean) {
+    suspend fun povedzAPockaj(text: String, zapnuty: Boolean, prerus: Boolean = true) {
         if (!zapnuty || !jazykOk || text.isBlank() || tts == null) return
         kotlinx.coroutines.suspendCancellableCoroutine { k ->
-            val id = hovor(text, true, TextToSpeech.QUEUE_FLUSH) { if (k.isActive) k.resume(Unit) }
+            val id = hovor(text, true, if (prerus) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD) { if (k.isActive) k.resume(Unit) }
             if (id == null && k.isActive) k.resume(Unit)
         }
     }
@@ -151,6 +151,13 @@ class Hlas(context: Context) {
             a.abandonAudioFocus(null)
         }
     }
+
+    /** Zvoní telefón alebo prebieha hovor - tréning sa má pozastaviť. Nepotrebuje povolenie. */
+    val prebiehaHovor: Boolean
+        get() = when (audio?.mode) {
+            AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> true
+            else -> false
+        }
 
     /** Utne práve hovorenú vetu (prepnutie na pípanie/ticho). */
     fun stichni() {

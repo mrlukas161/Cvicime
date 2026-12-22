@@ -171,4 +171,17 @@ class PravidlaTest {
         assertTrue("priorita nemá efekt v prvom týždni", prioritna > Objem.cielSerii(p, false, 0))
         assertTrue("priorita nesmie hneď preskočiť strop", prioritna <= 16.0)
     }
+
+    @Test
+    fun `kto spravil viac nez plan pokracuje od skutocneho vykonu`() {
+        val posledne = listOf(seriaPlan(8, 11, 1), seriaPlan(8, 11, 1), seriaPlan(8, 10, 1))
+        assertEquals(11, Pravidla.dalsiCiel(cvik, posledne, zaklad = 8))
+    }
+
+    @Test
+    fun `seria na cas davku na pocet nemeni`() {
+        val naCas = seriaPlan(40, 40, 0).copy(meranie = "cas", rir = null)
+        assertEquals(8, Pravidla.dalsiCiel(cvik, listOf(naCas), zaklad = 8))
+        assertEquals(11, Pravidla.dalsiCiel(cvik, listOf(naCas, seriaPlan(10, 10, 1)), zaklad = 8))
+    }
 }

@@ -1,5 +1,6 @@
 package sk.havrila.cvicime.ui.obrazovky
 
+import sk.havrila.cvicime.domain.Zataz
 import android.app.Application
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -151,6 +152,7 @@ data class RiadokMapy(
     /** série z posledného tréningu na aktuálnom cviku (napr. 11, 11, 10) */
     val naposledy: List<Int>,
     val jeCiel: Boolean,
+    val soZatazou: Boolean = false,
 )
 
 data class ProgresStatistiky(
@@ -239,7 +241,7 @@ class ProgresModel(app: Application) : AndroidViewModel(app) {
                 RiadokMapy(
                     rebrikId = r.id, nazov = r.nazov, skupina = Skupina.z(r.skupina), uroven = uroven, max = max,
                     cvik = cvik.nazov, meranie = cvik.meranie, cielMin = cvik.cielMin, cielMax = cvik.cielMax,
-                    naposledy = naposledy, jeCiel = r.id in ciele,
+                    naposledy = naposledy, jeCiel = r.id in ciele, soZatazou = Zataz.jeSoZatazou(cvik),
                 )
             }
             .sortedWith(compareByDescending<RiadokMapy> { it.jeCiel }.thenBy { it.skupina.ordinal })
@@ -290,12 +292,26 @@ class ProgresModel(app: Application) : AndroidViewModel(app) {
             val kandidati = (
                 cieleZrucnosti.map { it.kluc } + listOf("kliky", "pritahy", "drep")
                 ).distinct()
+            // Graf len z výkonov na AKTUÁLNOM stupni: rebrík mieša stupne aj jednotky (opakovania vs. sekundy),
+            // takže max zo všetkých stupňov by bolo porovnávanie nesúmerných vecí.
+            val serieSily = repo.denik.posledneSerieSily(0) // už bez sérií na čas
             _grafy.value = kandidati.mapNotNull { id ->
-                val body = repo.denik.grafRebrika(id)
-                if (body.size < 2) return@mapNotNull null
                 val r = rebriky[id] ?: return@mapNotNull null
-                val meranie = repo.cvikyRebrika(id).firstOrNull()?.meranie ?: "opakovania"
-                GrafRebrika(id, r.nazov, body, meranie)
+                val max = maxy[id] ?: return@mapNotNull null
+                val cvik = repo.katalog.cvik(id, (urovne[id] ?: 1).coerceIn(1, max)) ?: return@mapNotNull null
+                val body = serieSily
+                    .filter { it.cvikId == cvik.id }
+                    .groupBy { it.epochDen }
+                    .map { (den, serie) -> BodGrafu(den, serie.maxOf { it.skutocnaHodnota ?: 0 }) }
+                    .sortedBy { it.den }
+                // S jednoručkami opakovania po pridaní váhy klesnú - progres ukazuje váha.
+                val vahy = serieSily.filter { it.cvikId == cvik.id && it.zatazKg != null }
+                    .groupBy { it.epochDen }
+                    .map { (den, serie) -> BodGrafu(den, Math.round(serie.maxOf { it.zatazKg ?: 0.0 } * 100).toInt()) }
+                    .sortedBy { it.den }
+                if (vahy.size >= 2) return@mapNotNull GrafRebrika(id, "${r.nazov} · ${cvik.nazov}", vahy, "kg")
+                if (body.size < 2) return@mapNotNull null
+                GrafRebrika(id, "${r.nazov} · ${cvik.nazov}", body, cvik.meranie)
             }
 
             _miery.value = repo.denik.vsetkyMiery().groupBy { it.typ }
@@ -1298,7 +1314,10 @@ private fun RiadokMapyKarta(r: RiadokMapy, naZmenu: (Int) -> Unit, modifier: Mod
             buildString {
                 if (r.naposledy.isNotEmpty()) append("Naposledy ${r.naposledy.joinToString(" · ")}$j. ")
                 if (r.uroven < r.max) {
-                    append("Ďalší stupeň: ${r.cielMax}$j v dvoch sériách s rezervou.")
+                    append(
+                        if (r.soZatazou) "${r.cielMax}$j v dvoch sériách s rezervou = ťažšie jednoručky, na maxime ďalší stupeň."
+                        else "Ďalší stupeň: ${r.cielMax}$j v dvoch sériách s rezervou."
+                    )
                 } else {
                     append("Posledný stupeň rebríka.")
                 }

@@ -573,10 +573,21 @@ fun formatujTrvanie(ms: Long): String {
     return if (minuty < 60) "$minuty min" else "${minuty / 60} h ${"%02d".format(minuty % 60)} min"
 }
 
+/** Váha: "8,75 kg", "10 kg". */
+fun formatujKilogramy(kg: Double): String {
+    val stotiny = Math.round(kg * 100)
+    val cele = stotiny / 100
+    val zvysok = (stotiny % 100).toInt()
+    val desatiny = if (zvysok == 0) "" else "," + "%02d".format(zvysok).trimEnd('0')
+    return "$cele$desatiny kg"
+}
+
 /** Hodnota série podľa merania: "12×", "45 s", "1:05", "20 m". */
 fun formatujHodnotu(hodnota: Int, meranie: String): String = when (meranie) {
-    "vydrz" -> if (hodnota >= 60) "${hodnota / 60}:${"%02d".format(hodnota % 60)}" else "$hodnota s"
+    "vydrz", "cas" -> if (hodnota >= 60) "${hodnota / 60}:${"%02d".format(hodnota % 60)}" else "$hodnota s"
     "vzdialenost" -> "$hodnota m"
+    // len pre grafy - stotiny kilogramu, aby sa zmestil krok 1,25
+    "kg" -> formatujKilogramy(hodnota / 100.0)
     else -> "$hodnota×"
 }
 

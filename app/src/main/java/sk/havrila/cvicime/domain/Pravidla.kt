@@ -2,6 +2,7 @@ package sk.havrila.cvicime.domain
 
 import sk.havrila.cvicime.data.denik.SeriaEntity
 import sk.havrila.cvicime.data.katalog.CvikEntity
+import sk.havrila.cvicime.data.model.Meranie
 
 /**
  * Pravidlá progresie a autoregulácie. Sú vedome jednoduché - vstupom je len RIR
@@ -25,9 +26,12 @@ object Pravidla {
     const val PRECHOD_PAR_S = 20
     const val PAUZA_PAR_S = 75
 
-    /** Intenzívny kruh: prechod medzi stanovišťami a pauza po kole. */
-    const val PRECHOD_KRUH_S = 15
-    const val PAUZA_KOLO_S = 90
+    /**
+     * Intenzívny kruh: prechod medzi stanovišťami a pauza po kole. Krátke preto, že susedné
+     * stanovištia zaťažujú iné partie (viď Generator.zoradStriedavo) - lokálny sval oddychuje aj tak.
+     */
+    const val PRECHOD_KRUH_S = 10
+    const val PAUZA_KOLO_S = 60
 
     /** Krátke „priprav sa" pred cvikom bez pauzy (rozohriatie, prvý cvik) - stihne sa predstaviť. */
     const val PRIPRAV_SA_S = 8
@@ -69,15 +73,17 @@ object Pravidla {
      * Bez histórie vráti [zaklad].
      */
     fun dalsiCiel(cvik: CvikEntity, posledne: List<SeriaEntity>, zaklad: Int): Int {
-        val platne = posledne.filter { it.skutocnaHodnota != null && !it.preskocena }
+        // Séria na čas bez počtu nehovorí, koľko opakovaní padlo - dávka na počet sa z nej nepočíta.
+        val platne = posledne.filter { it.skutocnaHodnota != null && !it.preskocena && it.meranie != Meranie.CAS.kluc }
         if (platne.isEmpty()) return zaklad
         val krok = if (cvik.meranie == "vydrz") 5 else 1
         val plan = platne.maxOf { it.planHodnota }
         val najslabsia = platne.minOf { it.skutocnaHodnota!! }
         val rezerva = platne.any { (it.rir ?: 0) >= 1 }
         val ciel = when {
-            najslabsia >= plan && rezerva -> plan + krok
-            najslabsia >= plan -> plan
+            // Kto spravil viac než plán, pokračuje od toho, čo naozaj spravil.
+            najslabsia >= plan && rezerva -> najslabsia + krok
+            najslabsia >= plan -> najslabsia
             // Tesne nesplnené (o krok) = zopakovať plán; jedna zlá séria nemá zhodiť celú dávku.
             najslabsia >= plan - krok -> plan
             else -> najslabsia

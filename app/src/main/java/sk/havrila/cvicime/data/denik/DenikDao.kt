@@ -174,7 +174,7 @@ interface DenikDao {
         """
         SELECT epoch_den AS den, MAX(skutocna_hodnota) AS hodnota FROM seria
         WHERE rebrik_id = :rebrikId AND skutocna_hodnota IS NOT NULL AND preskocena = 0
-          AND blok IN ('sila', 'skill') AND ucastnik_id = :ucastnikId
+          AND blok IN ('sila', 'skill') AND ucastnik_id = :ucastnikId AND meranie != 'cas'
         GROUP BY epoch_den ORDER BY epoch_den
         """
     )
@@ -268,22 +268,31 @@ interface DenikDao {
     @Query("SELECT COUNT(*) FROM seria WHERE skutocna_hodnota IS NOT NULL AND preskocena = 0 AND ucastnik_id = :ucastnikId")
     fun pocetSeriiTok(ucastnikId: Long = 0): Flow<Int>
 
-    /** Najlepší výkon na každom cviku mimo daného tréningu - porovnanie pre osobný rekord. */
+    /** Najlepší výkon na každom cviku a váhe mimo daného tréningu - porovnanie pre osobný rekord. */
     @Query(
         """
-        SELECT cvik_id AS cvikId, MAX(skutocna_hodnota) AS hodnota FROM seria
+        SELECT cvik_id AS cvikId, zataz_kg AS zatazKg, MAX(skutocna_hodnota) AS hodnota FROM seria
         WHERE skutocna_hodnota IS NOT NULL AND preskocena = 0 AND trening_id != :okremTreningu
-          AND ucastnik_id = :ucastnikId
-        GROUP BY cvik_id
+          AND ucastnik_id = :ucastnikId AND meranie != 'cas'
+        GROUP BY cvik_id, zataz_kg
         """
     )
     suspend fun maximaCvikov(okremTreningu: Long, ucastnikId: Long = 0): List<MaxCviku>
+
+    /** Posledná použitá váha cviku (aj zo série na čas) - východisko, keď ju nemá nastavenie. */
+    @Query(
+        """
+        SELECT zataz_kg FROM seria WHERE cvik_id = :cvikId AND zataz_kg IS NOT NULL AND preskocena = 0
+          AND ucastnik_id = :ucastnikId ORDER BY id DESC LIMIT 1
+        """
+    )
+    suspend fun poslednaVaha(cvikId: String, ucastnikId: Long): Double?
 
     /** Posledné odcvičené série sily a zručnosti (najnovšie prvé) - základ dvojitej progresie. */
     @Query(
         """
         SELECT * FROM seria WHERE skutocna_hodnota IS NOT NULL AND preskocena = 0
-          AND ucastnik_id = :ucastnikId AND blok IN ('sila', 'skill')
+          AND ucastnik_id = :ucastnikId AND blok IN ('sila', 'skill') AND meranie != 'cas'
         ORDER BY epoch_den DESC, id DESC LIMIT 600
         """
     )
@@ -348,7 +357,7 @@ interface DenikDao {
 data class SuhrnTreningov(val pocet: Int, val trvanieMs: Long)
 
 /** Najlepšia hodnota (opakovania alebo sekundy) dosiahnutá na cviku. */
-data class MaxCviku(val cvikId: String, val hodnota: Int)
+data class MaxCviku(val cvikId: String, val hodnota: Int, val zatazKg: Double? = null)
 
 data class PocetPrekazok(val druh: String, val pocet: Int)
 

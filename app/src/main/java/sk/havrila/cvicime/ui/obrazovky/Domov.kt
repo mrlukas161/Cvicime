@@ -1,5 +1,10 @@
 package sk.havrila.cvicime.ui.obrazovky
 
+import sk.havrila.cvicime.ui.komponenty.formatujKilogramy
+import sk.havrila.cvicime.domain.VlastnePauzy
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import android.app.Application
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -105,6 +110,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -215,14 +224,20 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
     private val _retest = MutableStateFlow<RetestNaDomove?>(null)
     val retest = _retest.asStateFlow()
 
-    private val pondelok = repo.zaciatokTyzdna(repo.dnes())
+    /** Pondelok aktuálneho týždňa - po polnoci/novom týždni sa prepočíta v obnov(). */
+    private val _pondelok = MutableStateFlow(repo.zaciatokTyzdna(repo.dnes()))
+
+    /** Počítadlo obnovenia: zmena prinúti prepočítať plán (po tréningu, zmene obmedzenia, novom dni). */
+    private val _obnova = MutableStateFlow(0)
 
     /** Dni tohto týždňa s dokončeným tréningom - zrkadlo týždňa, nie séria. */
-    val dniTyzdna: StateFlow<Set<Long>> = repo.dniTreningovTok(pondelok)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dniTyzdna: StateFlow<Set<Long>> = _pondelok.flatMapLatest { repo.dniTreningovTok(it) }
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val suhrnTyzdna: StateFlow<SuhrnTreningov> = repo.suhrnTreningovTok(pondelok)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val suhrnTyzdna: StateFlow<SuhrnTreningov> = _pondelok.flatMapLatest { repo.suhrnTreningovTok(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SuhrnTreningov(0, 0))
 
     /**
@@ -246,27 +261,16 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
                 }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Tréning, ktorý sa neukončil (appku zavrel systém) - séria sú v denníku, treba ho uzavrieť. */
+    private val _nedokonceny = MutableStateFlow<TreningEntity?>(null)
+    val nedokonceny = _nedokonceny.asStateFlow()
+
     init {
         viewModelScope.launch {
             repo.detiTok().collectLatest { _deti.value = it }
         }
         viewModelScope.launch {
             repo.ucastniciTok().collectLatest { _dospeli.value = it }
-        }
-        viewModelScope.launch {
-            val id = repo.prefs.beziaciTreningId
-            if (id > 0) {
-                val t = repo.denik.trening(id)
-                if (t != null && !t.dokonceny) _nedokonceny.value = t else repo.prefs.beziaciTreningId = -1
-            }
-        }
-        viewModelScope.launch {
-            _bielkoviny.value = repo.bielkovinyDnes()
-            // Otázka na prekážku: po 4+ dňoch pauzy, najviac raz denne.
-            val dni = repo.dniOdTreningu()
-            if (dni != null && dni >= 4 && repo.prefs.prekazkaDen != repo.dnes()) {
-                _dniPauzy.value = dni
-            }
         }
         viewModelScope.launch {
             // Po každom novom teste sa výzva na premeranie prehodnotí (inak by visela aj po teste).
@@ -283,7 +287,12 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            combine(repo.profilTok(), repo.cieleTok(), _minuty, _hlavny, _nastavenie) { p, c, m, h, _ -> Styri(p, c, m, h) }
+            // Plán sa prepočíta aj pri zmene stupňa (urovneTok) a pri každom obnov() (obmedzenia, nový deň).
+            val zmeny = combine(repo.denik.urovneTok(), _obnova) { _, o -> o }
+            combine(
+                repo.profilTok(), repo.cieleTok(), _minuty, _hlavny,
+                combine(_nastavenie, zmeny) { n, z -> n to z },
+            ) { p, c, m, h, _ -> Styri(p, c, m, h) }
                 .collectLatest { (p, c, m, h) ->
                     val profil = p ?: repo.profil()
                     _profil.value = profil
@@ -299,15 +308,41 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Znovu prečíta veci, ktoré sa inak čítali raz: bielkoviny, dni pauzy, nedokončený tréning,
+     * pondelok týždňa a prepočíta plán. Volá sa pri každom ON_RESUME obrazovky.
+     */
+    fun obnov() {
+        _pondelok.value = repo.zaciatokTyzdna(repo.dnes())
+        _obnova.value = _obnova.value + 1
+        viewModelScope.launch {
+            // Bežiaci tréning (id > 0, nedokončený) sa tu ukáže ako nedokončený len vtedy, keď sa Domov
+            // zobrazí bez prehrávača; riadne ukončený tréning má id už vynulované a kartu nedostane.
+            val id = repo.prefs.beziaciTreningId
+            if (id > 0) {
+                val t = repo.denik.trening(id)
+                if (t != null && !t.dokonceny) _nedokonceny.value = t
+                else {
+                    _nedokonceny.value = null
+                    repo.prefs.beziaciTreningId = -1
+                }
+            } else {
+                _nedokonceny.value = null
+            }
+        }
+        viewModelScope.launch {
+            _bielkoviny.value = repo.bielkovinyDnes()
+            // Otázka na prekážku: po 4+ dňoch pauzy, najviac raz denne.
+            val dni = repo.dniOdTreningu()
+            _dniPauzy.value = if (dni != null && dni >= 4 && repo.prefs.prekazkaDen != repo.dnes()) dni else null
+        }
+    }
+
     /** „Ako dnes" - zmena sa hneď prejaví v pláne (a v prehrávači, ktorý číta to isté nastavenie). */
     fun nastav(n: NastavenieTreningu) {
         repo.prefs.nastavenieTreningu = n
         _nastavenie.value = n
     }
-
-    /** Tréning, ktorý sa neukončil (appku zavrel systém) - séria sú v denníku, treba ho uzavrieť. */
-    private val _nedokonceny = MutableStateFlow<TreningEntity?>(null)
-    val nedokonceny = _nedokonceny.asStateFlow()
 
     fun uzavriNedokonceny(ulozit: Boolean) {
         val t = _nedokonceny.value ?: return
@@ -340,13 +375,16 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { _bielkoviny.value = repo.prepniBielkoviny() }
     }
 
-    /** Odpoveď na prekážku. Pri „nemal som čas" sa rovno prepne na 15 minút. */
+    /** Odpoveď na prekážku: „čas" -> 15 minút, „nechcelo sa mi" -> 10 minút, ostatné nemenia dĺžku. */
     fun zapisPrekazku(druh: String) {
         repo.prefs.prekazkaDen = repo.dnes()
         _dniPauzy.value = null
         viewModelScope.launch {
             repo.zapisPrekazku(druh)
-            if (druh == "cas") nastavCas(15)
+            when (druh) {
+                "cas" -> nastavCas(15)
+                "nechcelo_sa" -> nastavCas(10)
+            }
         }
     }
 
@@ -369,7 +407,7 @@ fun DomovObrazovka(
     naPrehravac: (Int, String, Long, Long) -> Unit,
     naRodinu: () -> Unit = {},
     naVlastny: (Long) -> Unit = {},
-    naSpustiVlastny: (Long, String, Long) -> Unit = { _, _, _ -> },
+    naSpustiVlastny: (Long, String, Long, Long) -> Unit = { _, _, _, _ -> },
     model: DomovModel = viewModel(),
 ) {
     val profil by model.profil.collectAsStateWithLifecycle()
@@ -409,6 +447,8 @@ fun DomovObrazovka(
     val dospelyPopri = if (ja) vybranyDospely ?: -1L else -1L
     val niktoDospely = !ja && vybranyDospely == null
     LaunchedEffect(hlavny) { model.nastavHlavneho(hlavny) }
+    // Pri návrate na obrazovku (po tréningu, z Nastavení, na druhý deň) prečítať stav znova.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.obnov() }
 
     Column(
         modifier = Modifier
@@ -444,7 +484,11 @@ fun DomovObrazovka(
         ) {
             PrekazkaKarta(
                 dni = dniPauzy ?: zobrazenaPauza ?: 0L,
-                naOdpoved = model::zapisPrekazku,
+                naOdpoved = { druh ->
+                    model.zapisPrekazku(druh)
+                    // Obmedzenia sa zapínajú v Nastaveniach, preto tam po „bolelo ma" rovno ideme.
+                    if (druh == "bolest") naRodinu()
+                },
                 naZavri = model::zavriPrekazku,
             )
         }
@@ -508,7 +552,8 @@ fun DomovObrazovka(
                 MojeTreningy(
                     treningy = vlastne,
                     pocet = model::pocetCvikov,
-                    naSpusti = { id -> naSpustiVlastny(id, detiCsv, dospelyPopri) },
+                    mozeSpustit = !niktoDospely,
+                    naSpusti = { id -> naSpustiVlastny(id, detiCsv, dospelyPopri, hlavny) },
                     naUprav = naVlastny,
                 )
 
@@ -914,8 +959,12 @@ private fun AkoDnes(n: NastavenieTreningu, naZmenu: (NastavenieTreningu) -> Unit
                 Text(
                     buildList {
                         add(n.styl.nazov)
-                        if (n.vsetkoNaCas || n.styl == StylTreningu.KRUH) add("na čas ${n.pracaS} s")
-                        if (n.pauzy != DlzkaPauz.AUTOMATICKY) add("pauzy ${n.pauzy.nazov.lowercase()}")
+                        if (n.celeNaCas) add("na čas ${n.pracaS} s")
+                        when (n.pauzy) {
+                            DlzkaPauz.AUTOMATICKY -> {}
+                            DlzkaPauz.VLASTNE -> add("pauzy " + vlastnePauzyText(n))
+                            else -> add("pauzy ${n.pauzy.nazov.lowercase()}")
+                        }
                     }.joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -954,7 +1003,7 @@ private fun AkoDnes(n: NastavenieTreningu, naZmenu: (NastavenieTreningu) -> Unit
                         Column(Modifier.weight(1f)) {
                             Text("Všetko na čas", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Aj cviky na opakovania idú na odpočet. Koľko ich bolo, zapíšeš po sérii.",
+                                "Celý tréning beží sám podľa odpočtu. Po sérii sa nič nepýtam, telefónu sa nemusíš dotknúť.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -962,7 +1011,7 @@ private fun AkoDnes(n: NastavenieTreningu, naZmenu: (NastavenieTreningu) -> Unit
                         Switch(checked = n.vsetkoNaCas, onCheckedChange = null)
                     }
                 }
-                if (n.vsetkoNaCas || n.styl == StylTreningu.KRUH) {
+                if (n.celeNaCas) {
                     Text("Práca", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PONUKA_PRACE_S.forEach { sek ->
@@ -994,7 +1043,59 @@ private fun AkoDnes(n: NastavenieTreningu, naZmenu: (NastavenieTreningu) -> Unit
                         )
                     }
                 }
+                if (n.pauzy == DlzkaPauz.VLASTNE) {
+                    val v = n.vlastnePauzy
+                    fun zmen(nove: VlastnePauzy) = naZmenu(n.copy(vlastnePauzy = nove))
+                    if (n.styl == StylTreningu.KRUH) {
+                        PauzaRiadok("Medzi cvikmi", v.kruhS, 5..60) { zmen(v.copy(kruhS = it)) }
+                        PauzaRiadok("Po celom kole", v.koloS, 5..300) { zmen(v.copy(koloS = it)) }
+                    }
+                    if (n.styl == StylTreningu.PARY) {
+                        PauzaRiadok("Medzi cvikmi v páre", v.parS, 5..120) { zmen(v.copy(parS = it)) }
+                    }
+                    PauzaRiadok(
+                        when (n.styl) {
+                            StylTreningu.KLASIKA -> "Medzi sériami"
+                            StylTreningu.PARY -> "Po páre a medzi sériami"
+                            StylTreningu.KRUH -> "Pri zručnosti pred kruhom"
+                        },
+                        v.serieS, 5..300,
+                    ) { zmen(v.copy(serieS = it)) }
+                }
             }
+        }
+    }
+}
+
+/** „5 / 45 s" v kruhu, „60 s" inak - čo si nastavil, vidno aj pri zbalenej karte. */
+private fun vlastnePauzyText(n: NastavenieTreningu): String = when (n.styl) {
+    StylTreningu.KRUH -> "${n.vlastnePauzy.kruhS} / ${n.vlastnePauzy.koloS} s"
+    StylTreningu.PARY -> "${n.vlastnePauzy.parS} / ${n.vlastnePauzy.serieS} s"
+    StylTreningu.KLASIKA -> "${n.vlastnePauzy.serieS} s"
+}
+
+/** Dĺžka pauzy s − a +: krátke po 5 s, nad minútu po 15 s. */
+@Composable
+private fun PauzaRiadok(popis: String, sekundy: Int, rozsah: IntRange, naZmenu: (Int) -> Unit) {
+    val haptika = rememberHaptika()
+    fun posun(smer: Int) {
+        val krok = if (sekundy > 60 || (sekundy == 60 && smer > 0)) 15 else 5
+        haptika.tik()
+        naZmenu((sekundy + smer * krok).coerceIn(rozsah.first, rozsah.last))
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(popis, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        FilledTonalIconButton(onClick = { posun(-1) }, enabled = sekundy > rozsah.first, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Remove, contentDescription = "$popis: kratšie")
+        }
+        Text(
+            "$sekundy s",
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(64.dp),
+        )
+        FilledTonalIconButton(onClick = { posun(1) }, enabled = sekundy < rozsah.last, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Add, contentDescription = "$popis: dlhšie")
         }
     }
 }
@@ -1027,6 +1128,7 @@ private fun NedokoncenyKarta(t: TreningEntity, naUloz: () -> Unit, naZahod: () -
 private fun MojeTreningy(
     treningy: List<VlastnyTreningEntity>,
     pocet: (VlastnyTreningEntity) -> Int,
+    mozeSpustit: Boolean,
     naSpusti: (Long) -> Unit,
     naUprav: (Long) -> Unit,
 ) {
@@ -1045,7 +1147,7 @@ private fun MojeTreningy(
                         )
                     }
                     TextButton(onClick = { naUprav(t.id) }) { Text("Upraviť") }
-                    Button(onClick = { naSpusti(t.id) }) {
+                    Button(onClick = { naSpusti(t.id) }, enabled = mozeSpustit) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Spustiť")
@@ -1333,7 +1435,7 @@ private fun davka(p: PlanPolozka): String {
         p.naCasS != null -> "${p.serie} × ${p.naCasS} s"
         p.cvik.meranie == "vydrz" || p.cvik.meranie == "vzdialenost" -> "${p.serie} × ${formatujHodnotu(p.ciel, p.cvik.meranie)}"
         else -> "${p.serie} × ${p.ciel}"
-    }
+    } + (p.zatazKg?.let { " · ${formatujKilogramy(it)}" } ?: "")
     // Pár (superset) sa v pláne označí písmenom - A1/A2, B1/B2 …
     return if (p.par != null) "$zaklad · pár ${'A' + (p.par - 1)}" else zaklad
 }
@@ -1395,12 +1497,13 @@ private fun PrekazkaKarta(dni: Long, naOdpoved: (String) -> Unit, naZavri: () ->
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(top = 4.dp)) {
                 Text(
-                    "$pocet ${sklonuj(pocet, "deň", "dni", "dní")} pauza — čo prekážalo?",
+                    "$pocet ${sklonuj(pocet, "deň", "dni", "dní")} pauzy — čo prekážalo?",
                     style = stylNadpisuKarty(),
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Nie je to výčitka. Podľa odpovede upravím, čo ti nabudúce ponúknem.",
+                    "Nie je to výčitka. Pri \"čas\" skrátim tréning na 15 minút, pri \"nechcelo sa mi\" na 10; " +
+                        "pri bolesti ťa pošlem do Nastavení, kde zapneš obmedzenia (Tréning a ciele).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

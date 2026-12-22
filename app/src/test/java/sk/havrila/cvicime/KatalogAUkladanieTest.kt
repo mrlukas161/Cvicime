@@ -1,5 +1,7 @@
 package sk.havrila.cvicime
 
+import sk.havrila.cvicime.data.model.Blok
+import sk.havrila.cvicime.domain.StylTreningu
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -380,5 +382,85 @@ class KatalogAUkladanieTest {
         val id = repo.zacniTrening(planovaneMinuty = 30, rodinny = false)
         assertTrue(repo.ukonciTrening(id, pocitPo = null).isEmpty())
         assertTrue("prázdny tréning ostal v denníku", repo.denik.trening(id) == null)
+    }
+
+    // ---------------------------------------------------------------- 0.12
+
+    @Test
+    fun `seria na cas nie je rekord ani postup ale rata sa do objemu`() = runTest {
+        val cvik = repo.cvik("kliky-2")!!
+        repo.nastavUroven("kliky", 2)
+        val prvy = repo.zacniTrening(30, rodinny = false)
+        repo.zapisSeriu(prvy, "sila", 1, cvik, 8, 9, 1)
+        repo.ukonciTrening(prvy, null)
+        val id = repo.zacniTrening(30, rodinny = false)
+        repeat(3) { repo.zapisSeriu(id, "sila", it + 1, cvik, cvik.cielMin, cvik.cielMin, null, naCasS = 40) }
+        assertTrue(repo.denik.serieTreningu(id).all { it.meranie == "cas" && it.skutocnaHodnota == 40 })
+        assertTrue(repo.rekordyTreningu(id).isEmpty())
+        assertTrue(repo.ukonciTrening(id, null).isEmpty())
+        assertEquals(2, repo.urovenVRebriku("kliky"))
+        val hrudnik = repo.denik.objemPodlaPartii(repo.dnes(), repo.dnes()).first { it.partia == "hrudnik" }
+        assertTrue(hrudnik.serie >= 3.0)
+        // dávka na počet ostáva z poslednej počítanej série
+        assertTrue(repo.denik.posledneSerieSily(0).none { it.treningId == id })
+    }
+
+    @Test
+    fun `neuzavrety trening sa pri dalsom starte uzavrie a nema nezmyselnu dlzku`() = runTest {
+        val stary = repo.zacniTrening(30, rodinny = false)
+        repo.zapisSeriu(stary, "sila", 1, repo.cvik("kliky-1")!!, 8, 8, 1)
+        repo.prefs.poslednaSeriaMs = System.currentTimeMillis()
+        val novy = repo.zacniTrening(30, rodinny = false)
+        val t = repo.denik.trening(stary)!!
+        assertTrue(t.dokonceny)
+        assertTrue(t.koniec!! - t.zaciatok < 10 * 60_000L)
+        repo.denik.zmazTrening(novy)
+        repo.prefs.beziaciTreningId = -1
+    }
+
+    @Test
+    fun `kruh zo skutocneho katalogu strieda partie`() = runTest {
+        val povodne = repo.prefs.nastavenieTreningu
+        repo.prefs.nastavenieTreningu = povodne.copy(styl = StylTreningu.KRUH)
+        try {
+            for (minuty in listOf(20, 30, 45, 60)) {
+                val plan = repo.zostavPlan(minuty)
+                val kruh = plan.bloky.first { it.blok == Blok.KRUH }.polozky
+                println("KRUH $minuty min (odhad ${plan.odhadMinut}): ${kruh.first().serie}x " + kruh.joinToString { "${it.cvik.id}[${it.cvik.partie}]" })
+                assertTrue("odhad ${plan.odhadMinut} pre $minuty", plan.odhadMinut in (minuty - 7)..(minuty + 2))
+                kruh.zipWithNext { a, b ->
+                    val pa = rozparsujPartie(a.cvik.partie).filter { it.second >= 1.0 }.map { it.first }.toSet()
+                    val pb = rozparsujPartie(b.cvik.partie).filter { it.second >= 1.0 }.map { it.first }.toSet()
+                    assertTrue("${a.cvik.id} vedľa ${b.cvik.id}", (pa intersect pb).isEmpty())
+                }
+            }
+        } finally {
+            repo.prefs.nastavenieTreningu = povodne
+        }
+    }
+
+    @Test
+    fun `vaha jednorucky rastie pred stupnom a pamata sa`() = runTest {
+        val povodne = repo.profil()
+        repo.ulozProfil(povodne.copy(naradie = "ziadne,podlozka,jednorucky,stolicka,schod,stena,hrazda"))
+        val cvik = repo.cvik("veslovanie-3")!!
+        repo.nastavUroven("veslovanie", 3)
+        val id = repo.zacniTrening(30, rodinny = false)
+        repeat(3) { repo.zapisSeriu(id, "sila", it + 1, cvik, 12, cvik.cielMax, 1, zatazKg = 10.0) }
+        assertTrue("stupeň sa pri zmene váhy nemení", repo.ukonciTrening(id, null).none { it.rebrikId == "veslovanie" })
+        assertEquals(3, repo.urovenVRebriku("veslovanie"))
+        assertEquals(11.25, repo.prefs.zataz(0, "veslovanie-3")!!, 0.001)
+        // s ťažšou jednoručkou sa začína znova od spodku pásma
+        val vsetky = (0..60).map { repo.zostavPlan(60) }.first().vsetkyPolozky.map { it.second }
+        vsetky.firstOrNull { it.cvik.id == "veslovanie-3" }?.let {
+            assertEquals(11.25, it.zatazKg!!, 0.001)
+            assertEquals(cvik.cielMin, it.ciel)
+        }
+        assertTrue(vsetky.all { (it.zatazKg != null) == ("jednorucky" in it.cvik.naradie) })
+        // na maxime jednoručky už postupuje stupeň
+        val dalsi = repo.zacniTrening(30, rodinny = false)
+        repeat(3) { repo.zapisSeriu(dalsi, "sila", it + 1, cvik, 12, cvik.cielMax, 1, zatazKg = 20.0) }
+        assertTrue(repo.ukonciTrening(dalsi, null).any { it.rebrikId == "veslovanie" && it.uroven == 4 })
+        repo.ulozProfil(povodne)
     }
 }

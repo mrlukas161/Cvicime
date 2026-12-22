@@ -1,10 +1,12 @@
 package sk.havrila.cvicime.data
 
+import sk.havrila.cvicime.domain.Jednorucky
 import android.content.Context
 import sk.havrila.cvicime.domain.DlzkaPauz
 import sk.havrila.cvicime.domain.NastavenieTreningu
 import sk.havrila.cvicime.domain.PocetZrucnosti
 import sk.havrila.cvicime.domain.StylTreningu
+import sk.havrila.cvicime.domain.VlastnePauzy
 import sk.havrila.cvicime.trening.RezimZvuku
 
 /** Drobné nastavenia, ktoré nemá zmysel držať v databáze. */
@@ -69,6 +71,14 @@ class Prefs(context: Context) {
             vsetkoNaCas = p.getBoolean("vsetko_na_cas", false),
             pracaS = p.getInt("praca_s", 40),
             pauzy = DlzkaPauz.z(p.getString("dlzka_pauz", null)),
+            vlastnePauzy = VlastnePauzy().let { v ->
+                VlastnePauzy(
+                    serieS = p.getInt("pauza_serie_s", v.serieS),
+                    parS = p.getInt("pauza_par_s", v.parS),
+                    kruhS = p.getInt("pauza_kruh_s", v.kruhS),
+                    koloS = p.getInt("pauza_kolo_s", v.koloS),
+                )
+            },
             zrucnosti = PocetZrucnosti.z(p.getString("pocet_zrucnosti", null)),
         )
         set(v) = p.edit()
@@ -77,6 +87,10 @@ class Prefs(context: Context) {
             .putInt("praca_s", v.pracaS)
             .putString("dlzka_pauz", v.pauzy.kluc)
             .putString("pocet_zrucnosti", v.zrucnosti.kluc)
+            .putInt("pauza_serie_s", v.vlastnePauzy.serieS)
+            .putInt("pauza_par_s", v.vlastnePauzy.parS)
+            .putInt("pauza_kruh_s", v.vlastnePauzy.kruhS)
+            .putInt("pauza_kolo_s", v.vlastnePauzy.koloS)
             .apply()
 
     var vibracieZapnute: Boolean
@@ -100,6 +114,28 @@ class Prefs(context: Context) {
     var beziaciTreningId: Long
         get() = p.getLong("beziaci_trening_id", -1)
         set(v) = p.edit().putLong("beziaci_trening_id", v).apply()
+
+    /** Jednoručky doma (váha jednej a krok). */
+    var jednorucky: Jednorucky
+        get() = Jednorucky().let { d ->
+            Jednorucky(
+                maxKg = p.getFloat("jednorucka_max_kg", d.maxKg.toFloat()).toDouble(),
+                krokKg = p.getFloat("jednorucka_krok_kg", d.krokKg.toFloat()).toDouble(),
+            )
+        }
+        set(v) = p.edit().putFloat("jednorucka_max_kg", v.maxKg.toFloat()).putFloat("jednorucka_krok_kg", v.krokKg.toFloat()).apply()
+
+    /** Váha na najbližší tréning pre cvik a cvičiaceho; null = ešte sa neurčila. */
+    fun zataz(ucastnikId: Long, cvikId: String): Double? =
+        "zataz_${ucastnikId}_$cvikId".let { if (p.contains(it)) p.getFloat(it, 0f).toDouble() else null }
+
+    fun ulozZataz(ucastnikId: Long, cvikId: String, kg: Double) =
+        p.edit().putFloat("zataz_${ucastnikId}_$cvikId", kg.toFloat()).apply()
+
+    /** Kedy sa zapísala posledná séria - podľa nej sa uzavrie tréning, ktorý niekto nechal otvorený. */
+    var poslednaSeriaMs: Long
+        get() = p.getLong("posledna_seria_ms", 0)
+        set(v) = p.edit().putLong("posledna_seria_ms", v).apply()
 
     /** Deň, kedy sa naposledy položila otázka na prekážku - aby sa nepýtala dvakrát. */
     var prekazkaDen: Long

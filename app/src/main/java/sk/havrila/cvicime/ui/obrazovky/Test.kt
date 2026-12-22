@@ -51,6 +51,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,6 +139,16 @@ class TestModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** Výber stupňov ako plochý zoznam [kľúč, stupeň, kľúč, stupeň…] - Bundle zvládne len takéto. */
+private val VyberSaver = listSaver<SnapshotStateMap<String, Int>, Any>(
+    save = { mapa -> mapa.flatMap { (k, v) -> listOf(k, v) } },
+    restore = { zoznam ->
+        mutableStateMapOf<String, Int>().apply {
+            zoznam.chunked(2).forEach { put(it[0] as String, it[1] as Int) }
+        }
+    },
+)
+
 /**
  * Vstupný test nezisťuje maximálky vzorcom - pýta sa priamo, ktorý najťažší stupeň
  * používateľ zvládne. Presne tak to robí tréner a nevyžaduje si to prepočty,
@@ -148,9 +161,10 @@ class TestModel(app: Application) : AndroidViewModel(app) {
 fun TestObrazovka(hotovo: () -> Unit, model: TestModel = viewModel()) {
     val rebriky by model.rebriky.collectAsStateWithLifecycle()
     val urovne by model.urovne.collectAsStateWithLifecycle()
-    val vyber = remember { mutableStateMapOf<String, Int>() }
-    var predvyplnene by remember { mutableStateOf(false) }
-    var krok by remember { mutableIntStateOf(0) }
+    // Rozpísané voľby musia prežiť otočenie obrazovky (preto rememberSaveable s vlastným Saverom).
+    val vyber = rememberSaveable(saver = VyberSaver) { mutableStateMapOf<String, Int>() }
+    var predvyplnene by rememberSaveable { mutableStateOf(false) }
+    var krok by rememberSaveable { mutableIntStateOf(0) }
     var uklada by remember { mutableStateOf(false) }
 
     LaunchedEffect(urovne) {
@@ -163,7 +177,10 @@ fun TestObrazovka(hotovo: () -> Unit, model: TestModel = viewModel()) {
     val uloz: () -> Unit = {
         if (!uklada) {
             uklada = true
-            model.uloz(vyber.toMap(), hotovo)
+            // Rebrík s už uloženým stupňom, ktorému používateľ dal 0 („neviem"), dostane stupeň 1 -
+            // inak by sa nič neuložilo a rebrík by ostal na starom stupni.
+            val konecny = vyber.toMap() + urovne.keys.filter { it !in vyber }.associateWith { 1 }
+            model.uloz(konecny, hotovo)
         }
     }
 
