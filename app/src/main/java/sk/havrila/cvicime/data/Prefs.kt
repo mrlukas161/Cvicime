@@ -14,6 +14,9 @@ class Prefs(context: Context) {
 
     private val p = context.applicationContext.getSharedPreferences("cvicime", Context.MODE_PRIVATE)
 
+    /** Celý súbor nastavení - len pre zálohu a obnovu. */
+    internal val vsetko get() = p
+
     var poslednyPozdravDen: Long
         get() = p.getLong("posledny_pozdrav_den", 0)
         set(v) = p.edit().putLong("posledny_pozdrav_den", v).apply()

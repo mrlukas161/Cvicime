@@ -139,12 +139,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import sk.havrila.cvicime.data.Rekord
@@ -168,6 +170,8 @@ import sk.havrila.cvicime.ui.komponenty.formatujKilogramy
 import sk.havrila.cvicime.trening.Povel
 import sk.havrila.cvicime.trening.Povely
 import sk.havrila.cvicime.trening.RezimZvuku
+import sk.havrila.cvicime.trening.RozrobenyTrening
+import sk.havrila.cvicime.trening.RozrobenyUlozisko
 import sk.havrila.cvicime.trening.Ucho
 import sk.havrila.cvicime.trening.Hlas
 import sk.havrila.cvicime.trening.TreningService
@@ -272,6 +276,11 @@ data class OtazkaPriznaku(
  * alebo odpovedať na otázku príznaku - až potom súhrn.
  */
 enum class StavPrehravaca { NACITAVA, CVICENIE, OTAZKA, PAUZA, DOPLNENIE, PRIDAT, HOTOVO, PRAZDNY }
+
+/** Stavy, v ktorých tréning beží a dá sa v ňom po zabití appky pokračovať. */
+private val STAVY_TRENINGU = setOf(
+    StavPrehravaca.CVICENIE, StavPrehravaca.OTAZKA, StavPrehravaca.PAUZA, StavPrehravaca.DOPLNENIE, StavPrehravaca.PRIDAT,
+)
 
 /** Bloky, v ktorých sa zapisuje skutočný výkon (inde sa plán zapíše ako skutočnosť). */
 private val BLOKY_S_VYKONOM = setOf(Blok.SKILL, Blok.SILA, Blok.KONDICIA)
@@ -672,6 +681,103 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         _zaciatok.value = System.currentTimeMillis() - 7 * 60_000L
     }
 
+    /** Prehrávač už v tomto modeli beží (alebo dobehol); false = čerstvý model, aj po zabití procesu. */
+    val bezi get() = spusteny
+
+    /** Nie je v čom pokračovať - obrazovka sa má zavrieť (a NEzakladať nový tréning). */
+    private val _zavri = MutableStateFlow(false)
+    val zavri = _zavri.asStateFlow()
+
+    /** Tréning obnovený po zabití appky; kým používateľ neťukne Pokračovať, stojí pozastavený. */
+    private val _obnoveny = MutableStateFlow(false)
+    val obnoveny = _obnoveny.asStateFlow()
+
+    /**
+     * Pokračuje v tréningu, ktorý prerušil systém (zabitá appka): ten istý záznam v denníku, ten istý
+     * plán, od prvej neodcvičenej série. Začne pozastavený - človek pri návrate ešte nestojí na podložke.
+     */
+    fun obnovRozrobeny() {
+        if (spusteny || treningId > 0) return
+        spusteny = true
+        spustiMotor()
+        viewModelScope.launch {
+            val r = RozrobenyUlozisko.nacitaj(repo) ?: run {
+                _zavri.value = true
+                return@launch
+            }
+            hlavnyId = r.hlavnyId
+            minutyTreningu = r.minuty
+            otazkaHlavneho = repo.obmedzenia(hlavnyId).firstNotNullOfOrNull { it.otazkaPoSerii }
+            jeSablona = r.jeSablona
+            styl = r.styl
+            bloky = r.bloky
+            poradieSerie = r.poradieSerie
+            popisane += r.popisane
+            _partner.value = r.partner
+            _partnerZapis.value = r.partnerZapis
+            _kroky.value = r.kroky
+            celeNaCas = jeCeleNaCas(r.kroky)
+            r.deti.forEach { zapojDieta(it) }
+            _detsky.value = _detsky.value?.let {
+                it.copy(labky = r.labky, spravene = r.detiSpravili, zvieraDnes = r.zvieraDnes, moznosti = vyberDvoch(r.detiSpravili))
+            }
+            repo.vynechajMedzeru(r.treningId, System.currentTimeMillis() - r.ulozeneMs)
+            val serie = repo.denik.serieTreningu(r.treningId)
+            _zaciatok.value = repo.denik.trening(r.treningId)?.zaciatok ?: System.currentTimeMillis()
+            treningId = r.treningId
+            // Nezodpovedaná otázka na telo patrí k poslednej zapísanej sérii hlavného.
+            val posledna = serie.lastOrNull { it.ucastnikId == hlavnyId && !it.preskocena }
+            if (r.otazkaPriznaku != null && posledna != null) {
+                poslednyZapisHlavneho = CompletableDeferred(posledna.id)
+                _otazkaPriznaku.value = r.otazkaPriznaku
+            }
+            repo.prefs.beziaciTreningId = r.treningId
+            obnovNaPridanie()
+            spustiSluzbu()
+            if (r.stav == StavPrehravaca.OTAZKA || r.stav == StavPrehravaca.DOPLNENIE || r.stav == StavPrehravaca.PRIDAT) {
+                // Tieto obrazovky samy čakajú na odpoveď - ukážu sa hneď, nič na nich neubieha.
+                _index.value = r.index
+                val nicNaDoplnenie = _partnerZapis.value == null && _otazkaPriznaku.value == null
+                _stav.value = if (r.stav == StavPrehravaca.DOPLNENIE && nicNaDoplnenie) StavPrehravaca.PRIDAT else r.stav
+            } else {
+                zacniPauzu(r.index, Pravidla.PRIPRAV_SA_S)
+                _obnoveny.value = true
+                pozastav()
+            }
+        }
+    }
+
+    private fun jeCeleNaCas(kroky: List<KrokTreningu>) =
+        kroky.all { it.blok !in BLOKY_S_VYKONOM + Blok.KRUH || it.jeNaCas() }
+
+    /** Kde tréning práve je - pre pokračovanie po zabití appky. null = nič nebeží. */
+    private fun rozrobeny(): RozrobenyTrening? {
+        val stav = _stav.value
+        if (treningId <= 0 || _kroky.value.isEmpty() || stav !in STAVY_TRENINGU) return null
+        val d = _detsky.value
+        return RozrobenyTrening(
+            treningId = treningId,
+            ulozeneMs = System.currentTimeMillis(),
+            stav = stav,
+            index = _index.value.coerceIn(_kroky.value.indices),
+            kroky = _kroky.value,
+            bloky = bloky,
+            hlavnyId = hlavnyId,
+            minuty = minutyTreningu,
+            styl = styl,
+            jeSablona = jeSablona,
+            poradieSerie = poradieSerie,
+            partner = _partner.value,
+            partnerZapis = _partnerZapis.value,
+            otazkaPriznaku = _otazkaPriznaku.value,
+            deti = d?.deti.orEmpty(),
+            labky = d?.labky ?: 0,
+            detiSpravili = d?.spravene.orEmpty(),
+            zvieraDnes = d?.zvieraDnes ?: false,
+            popisane = popisane.toSet(),
+        )
+    }
+
     fun spusti(minuty: Int, dietaId: Long, dospelyId: Long = -1, hlavny: Long = 0, vlastnyId: Long = -1) =
         spusti(minuty, listOf(dietaId).filter { it > 0 }, dospelyId, hlavny, vlastnyId)
 
@@ -736,7 +842,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
             val rodinny = detiIds.isNotEmpty()
             detiIds.forEach { zapojDieta(it) }
             _zaciatok.value = System.currentTimeMillis()
-            celeNaCas = zoznam.all { it.blok !in BLOKY_S_VYKONOM + Blok.KRUH || it.jeNaCas() }
+            celeNaCas = jeCeleNaCas(zoznam)
             treningId = repo.zacniTrening(minuty, rodinny = rodinny, deload = plan.deload)
             obnovNaPridanie()
             spustiSluzbu()
@@ -783,6 +889,16 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 .collectLatest { (koniec, stoji) -> odpocitavajPartnera(koniec, stoji) }
         }
         viewModelScope.launch(Dispatchers.Main) {
+            // Po každom kroku sa zapíše, kde tréning je - keby systém appku zabil, dá sa pokračovať.
+            merge(_stav, _index, _kroky, _partner, _partnerZapis, _detsky, _otazkaPriznaku, _pozastavene)
+                .conflate()
+                .collect {
+                    // Najprv denník, až potom súbor - ten nesmie tvrdiť viac, než je naozaj zapísané.
+                    while (zapisy.any { it.isActive }) zapisy.toList().joinAll()
+                    rozrobeny()?.let { RozrobenyUlozisko.uloz(repo, it) }
+                }
+        }
+        viewModelScope.launch(Dispatchers.Main) {
             // Zvoní telefón: tréning počká, inak by série dobehli bez teba a zapísali sa ako hotové.
             while (true) {
                 delay(1000)
@@ -816,6 +932,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 hlas.povedz("$seria${k.polozka.cvik.nazov}. ${povedzDavku(k.polozka)}. $popis$druhy", hlasZapnuty)
             }
             StavPrehravaca.PAUZA -> {
+                if (_pozastavene.value) return // obnovený tréning: hlas mlčí, kým sa nepokračuje
                 // Krátka pauza (priprav sa, prechod v kruhu): ďalší cvik hneď. Dlhá: najprv oddych,
                 // ďalší cvik sa predstaví v polovici (odpočet nižšie), aby nerušil hneď po sérii.
                 val kratka = _celkomOdpoctu.value < POLOVICA_PAUZY_OD_MS
@@ -1082,20 +1199,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         poradieSerie += 1
         val poradie = poradieSerie
         zapisy += viewModelScope.launch {
-            repo.zapisSeriu(
-                treningId = id,
-                blok = z.blok.kluc,
-                poradie = poradie,
-                cvik = z.krok.polozka.cvik,
-                planHodnota = z.krok.polozka.ciel,
-                skutocnaHodnota = if (preskocena) null else z.hodnota,
-                rir = z.rir?.hodnota,
-                preskocena = preskocena,
-                ucastnikId = p.ucastnikId,
-                priznak = z.priznak,
-                naCasS = z.krok.polozka.naCasS,
-                zatazKg = z.zatazKg,
-            )
+            repo.zapisPartnerovu(id, poradie, z, p.ucastnikId, preskocena)
         }
     }
 
@@ -1239,6 +1343,10 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 // Odpočet podľa najmladšieho - aby to zvládol aj on.
                 vek = minOf(d.vek, dieta.vek),
             )
+            // Aj ponúknuté cviky: prvá dvojica bola vybraná ešte podľa staršieho dieťaťa.
+            if (d.krok == DetskyKrok.VYBER && dieta.vek < d.vek) {
+                _detsky.value = _detsky.value?.copy(moznosti = vyberDvoch(d.spravene))
+            }
             if (treningId > 0) repo.oznacRodinny(treningId)
             return
         }
@@ -1323,6 +1431,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         partnerZostatokPozastaveny = 0L
         _zostatokPozastaveny.value = 0L
         _pozastavene.value = false
+        _obnoveny.value = false
     }
 
     /**
@@ -1442,6 +1551,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 naCas = rebrikyNaCas(hlavny, odcvicene.map { it.rebrikId }.toSet()),
                 partner = suhrnPartnera?.takeIf { it.serie > 0 || it.postupy.isNotEmpty() },
             )
+            RozrobenyUlozisko.zmaz(repo)
         }
         treningId = -1
     }
@@ -1565,7 +1675,11 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         zapisLabku()
     }
 
+    /** Kým sa losuje zviera (číta sa databáza), druhé ťuknutie nesmie pripísať ďalšiu labku a zviera. */
+    private var losujeZviera = false
+
     private fun zapisLabku() {
+        if (losujeZviera) return
         val d = _detsky.value ?: return
         val cvik = d.aktualny ?: return
         val spravene = d.spravene + cvik.id
@@ -1573,6 +1687,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         val labky = d.labky + 1
 
         if (labky >= 3 && !d.zvieraDnes) {
+            losujeZviera = true
             viewModelScope.launch {
                 // Zviera, ktoré ešte nemá aspoň jedno z detí kola - odomkne sa každému, kto ho nemá.
                 val majuVsetky = d.deti.map { dieta -> repo.denik.zvierataDietata(dieta).map { it.zvieraKluc }.toSet() }
@@ -1584,7 +1699,9 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 if (zviera != null) {
                     d.deti.forEachIndexed { i, dieta -> if (zviera.kluc !in majuVsetky[i]) repo.odomkniZviera(dieta, zviera.kluc) }
                 }
-                _detsky.value = d.copy(
+                losujeZviera = false
+                // Z aktuálneho stavu - medzitým sa mohlo pridať ďalšie dieťa.
+                _detsky.value = (_detsky.value ?: d).copy(
                     krok = if (zviera != null) DetskyKrok.ODHALENIE else DetskyKrok.HOTOVO,
                     labky = labky,
                     spravene = spravene,
@@ -1712,6 +1829,8 @@ fun PrehravacObrazovka(
     dospelyId: Long = -1,
     hlavnyId: Long = 0,
     vlastnyId: Long = -1,
+    /** pokračovať v tréningu, ktorý prerušil systém (karta na Domove) */
+    obnova: Boolean = false,
     model: PrehravacModel = viewModel(),
 ) {
     val kontext = LocalContext.current
@@ -1746,10 +1865,19 @@ fun PrehravacObrazovka(
     // Hlas aj služba patria modelu - otočenie displeja ich nesmie zastaviť (pád 0.7 po otočení).
     val hlas = model.hlas
 
+    var uzBezala by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(minuty, dietaId, dospelyId, hlavnyId, vlastnyId) {
         val deti = detiIds.ifEmpty { listOf(dietaId) }.filter { it > 0 }
-        model.spusti(minuty, deti, dospelyId, hlavnyId, vlastnyId)
+        // Obrazovka už raz bežala, ale model je nový = appku medzitým zabil systém. Vtedy sa nesmie
+        // založiť nový tréning (pri cvičení na čas by sa sám „odcvičil"): pokračuje sa v prerušenom,
+        // a keď bol dokončený, prehrávač sa zavrie.
+        val poZabiti = uzBezala && !model.bezi
+        uzBezala = true
+        if (obnova || poZabiti) model.obnovRozrobeny() else model.spusti(minuty, deti, dospelyId, hlavnyId, vlastnyId)
     }
+    val zavri by model.zavri.collectAsStateWithLifecycle()
+    LaunchedEffect(zavri) { if (zavri) hotovo() }
+    val obnoveny by model.obnoveny.collectAsStateWithLifecycle()
 
     DisposableEffect(Unit) {
         if (model.obrazovkaStaleZapnuta) pohlad.keepScreenOn = true
@@ -2039,6 +2167,7 @@ fun PrehravacObrazovka(
             PozastaveneVrstva(
                 zostatokMs = zostatokPozastaveny,
                 vPauze = stav == StavPrehravaca.PAUZA,
+                dalsi = krok?.takeIf { obnoveny },
                 naPokracovanie = pokracuj,
                 naUkoncenie = pytajSaNaKoniec,
             )
@@ -3698,6 +3827,8 @@ private fun SpodneOvladanie(
 private fun PozastaveneVrstva(
     zostatokMs: Long,
     vPauze: Boolean,
+    /** krok, ktorým sa pokračuje po zabití appky; null = bežné pozastavenie */
+    dalsi: KrokTreningu?,
     naPokracovanie: () -> Unit,
     naUkoncenie: () -> Unit,
 ) {
@@ -3728,11 +3859,14 @@ private fun PozastaveneVrstva(
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Text("Pozastavené", style = MaterialTheme.typography.headlineLarge)
+            Text(if (dalsi != null) "Pokračujeme?" else "Pozastavené", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(8.dp))
             val sekundy = ((zostatokMs + 999L) / 1000L).toInt()
             Text(
-                if (sekundy > 0) {
+                if (dalsi != null) {
+                    "Appku medzitým zavrel systém. Čo si odcvičil, je uložené. Na rade je ${dalsi.polozka.cvik.nazov}" +
+                        (if (dalsi.zoSerii > 1) ", ${if (dalsi.blok == Blok.KRUH) "kolo" else "séria"} ${dalsi.cisloSerie} z ${dalsi.zoSerii}." else ".")
+                } else if (sekundy > 0) {
                     "Odpočet stojí na ${formatujStopky(sekundy * 1000L)} (${if (vPauze) "pauza" else "výdrž"}). " +
                         "Hlas mlčí, kým nepokračuješ."
                 } else {

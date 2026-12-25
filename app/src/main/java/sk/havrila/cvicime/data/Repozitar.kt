@@ -1,7 +1,10 @@
 package sk.havrila.cvicime.data
 
 import sk.havrila.cvicime.domain.Zataz
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import sk.havrila.cvicime.trening.RozrobenyUlozisko
 import android.content.Context
 import sk.havrila.cvicime.data.denik.CielEntity
 import sk.havrila.cvicime.data.denik.DenikDatabase
@@ -48,8 +51,12 @@ class Repozitar(context: Context) {
 
     private val app = context.applicationContext
     val katalog = KatalogDatabase.ziskaj(app).dao()
-    val denik = DenikDatabase.ziskaj(app).dao()
+    private val denikDb = DenikDatabase.ziskaj(app)
+    val denik = denikDb.dao()
     val prefs = Prefs(app)
+
+    /** Vnútorný priečinok appky (miesto rozrobeného tréningu). */
+    val priecinok: java.io.File get() = app.filesDir
 
     // ---------------------------------------------------------------- profil a ciele
 
@@ -295,7 +302,7 @@ class Repozitar(context: Context) {
     suspend fun zacniTrening(planovaneMinuty: Int, rodinny: Boolean, deload: Boolean = false): Long {
         // Predošlý tréning ostal otvorený (systém zabil appku a prehrávač sa obnovil): uzavrieť ho,
         // inak by zmizol z histórie, hoci jeho série sa do objemu rátajú.
-        prefs.beziaciTreningId.takeIf { it > 0 }?.let { ukonciTrening(it, pocitPo = null) }
+        prefs.beziaciTreningId.takeIf { it > 0 }?.let { uzavriPreruseny(it) }
         val teraz = LocalDateTime.now()
         val id = denik.vlozTrening(
             TreningEntity(
@@ -310,6 +317,49 @@ class Repozitar(context: Context) {
         prefs.beziaciTreningId = id
         prefs.poslednaSeriaMs = 0L
         return id
+    }
+
+    /**
+     * Uzavrie tréning, ktorý prerušil systém. Najprv dopíše, čo mal prehrávač rozpísané a v denníku
+     * ešte nie je: sériu druhého dospelého a účasť detí - inak by sa pri uzavretí stratili.
+     */
+    suspend fun uzavriPreruseny(treningId: Long): List<Postup> {
+        val r = RozrobenyUlozisko.nacitaj(this, ajStary = true)?.takeIf { it.treningId == treningId }
+        val p = r?.partner
+        r?.partnerZapis?.let { z -> if (p != null) zapisPartnerovu(treningId, r.poradieSerie + 1, z, p.ucastnikId) }
+        if (r != null && r.labky > 0) r.deti.forEach {
+            denik.ulozUcast(sk.havrila.cvicime.data.denik.UcastEntity(treningId = treningId, dietaId = it, splneneKroky = r.labky))
+        }
+        return ukonciTrening(treningId, pocitPo = null, zachovajPrazdny = r != null && r.labky > 0)
+            .also { RozrobenyUlozisko.zmaz(this@Repozitar) }
+    }
+
+    /** Séria druhého dospelého z jeho rozpísaného zápisu. */
+    suspend fun zapisPartnerovu(
+        treningId: Long,
+        poradie: Int,
+        z: sk.havrila.cvicime.ui.obrazovky.PartnerZapis,
+        ucastnikId: Long,
+        preskocena: Boolean = false,
+    ): Long = zapisSeriu(
+        treningId = treningId,
+        blok = z.blok.kluc,
+        poradie = poradie,
+        cvik = z.krok.polozka.cvik,
+        planHodnota = z.krok.polozka.ciel,
+        skutocnaHodnota = if (preskocena) null else z.hodnota,
+        rir = z.rir?.hodnota,
+        preskocena = preskocena,
+        ucastnikId = ucastnikId,
+        priznak = z.priznak,
+        naCasS = z.krok.polozka.naCasS,
+        zatazKg = z.zatazKg,
+    )
+
+    /** Čas, keď bola appka zabitá, nie je cvičenie - o tú medzeru sa posunie začiatok. */
+    suspend fun vynechajMedzeru(treningId: Long, medzeraMs: Long) {
+        val t = denik.trening(treningId) ?: return
+        denik.aktualizujTrening(t.copy(zaciatok = t.zaciatok + medzeraMs.coerceAtLeast(0L)))
     }
 
     /** Tréning sa stal rodinným (dieťa sa pridalo uprostred). */
@@ -618,8 +668,8 @@ class Repozitar(context: Context) {
     // ---------------------------------------------------------------- export
 
     /**
-     * Záloha denníka ako čitateľný JSON. Katalóg sa nezálohuje - je v APK.
-     * Vracia obsah; zápis do súboru rieši UI cez MediaStore.
+     * Záloha denníka ako JSON: čitateľný prehľad a k nemu úplná kópia ([Zaloha]), z ktorej sa dá
+     * všetko obnoviť. Katalóg sa nezálohuje - je v APK. Zápis do súboru rieši UI cez MediaStore.
      */
     suspend fun exportujJson(): String {
         val koren = org.json.JSONObject()
@@ -699,8 +749,37 @@ class Repozitar(context: Context) {
                 })
             }
         })
+        withContext(Dispatchers.IO) { koren.put(Zaloha.KLUC, Zaloha.vytvor(denikDb.openHelper.writableDatabase, prefs.vsetko)) }
         return koren.toString(2)
     }
+
+    /** Čo je v zálohe - vyhodí [ChybnaZaloha] s vysvetlením, keď sa načítať nedá. Nič nemení. */
+    suspend fun pozriZalohu(json: String): ObsahZalohy = withContext(Dispatchers.IO) {
+        Zaloha.obsah(rozparsujZalohu(json), denikDb.openHelper.writableDatabase.version)
+    }
+
+    /**
+     * Nahradí celý denník aj nastavenia obsahom zálohy. Všetko alebo nič: pri chybe uprostred
+     * sa transakcia vráti a ostane pôvodný stav.
+     */
+    suspend fun obnovZoZalohy(json: String): ObsahZalohy = withContext(Dispatchers.IO) {
+        val koren = rozparsujZalohu(json)
+        val db = denikDb.openHelper.writableDatabase
+        val obsah = Zaloha.obsah(koren, db.version)
+        denikDb.runInTransaction {
+            Zaloha.obnovTabulky(db, koren)
+            Zaloha.obnovNastavenia(prefs.vsetko, koren) // chybné nastavenia vrátia aj denník
+        }
+        // Miesto v tréningu z doby pred obnovou už neplatí; tréning nedokončený v zálohe ponúkne Domov.
+        RozrobenyUlozisko.zmaz(this@Repozitar)
+        prefs.beziaciTreningId = denik.nedokoncenyTrening()?.id ?: -1L
+        prefs.poslednaSeriaMs = 0L
+        sk.havrila.cvicime.pripomienky.Pripomienky.naplanujDennu(app, prefs.vsetko.getInt("kotva_minuty", -1))
+        obsah
+    }
+
+    private fun rozparsujZalohu(json: String): org.json.JSONObject =
+        runCatching { org.json.JSONObject(json) }.getOrNull() ?: throw ChybnaZaloha("Súbor sa nedá prečítať ako záloha.")
 
     // ---------------------------------------------------------------- štatistiky a rekordy (0.6)
 
@@ -736,6 +815,7 @@ class Repozitar(context: Context) {
                     hodnota = najlepsia.skutocnaHodnota,
                     predtym = stare,
                     epochDen = najlepsia.epochDen,
+                    zatazKg = kluc.second,
                 )
             }
     }
@@ -759,6 +839,7 @@ class Repozitar(context: Context) {
                     hodnota = hodnota,
                     predtym = stare,
                     epochDen = najlepsia.epochDen,
+                    zatazKg = kluc.second,
                 )
             }
             if (stare == null || hodnota > stare) maxima[kluc] = hodnota
@@ -795,6 +876,8 @@ data class Rekord(
     val hodnota: Int,
     val predtym: Int,
     val epochDen: Long,
+    /** váha jednoručky, pri ktorej rekord platí (inú váhu nemožno porovnať) */
+    val zatazKg: Double? = null,
 )
 
 private val BLOKY_S_REKORDOM = setOf("sila", "skill", "kondicia")

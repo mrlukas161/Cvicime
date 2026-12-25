@@ -463,4 +463,253 @@ class KatalogAUkladanieTest {
         assertTrue(repo.ukonciTrening(dalsi, null).any { it.rebrikId == "veslovanie" && it.uroven == 4 })
         repo.ulozProfil(povodne)
     }
+
+    // ---------------------------------------------------------------- 0.12.1
+
+    private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
+
+    /** Model prehrávača beží na hlavnom vlákne, databáza na svojich - striedavo pustiť oboje. */
+    private fun cakaj(co: String, ms: Long = 15_000, podmienka: () -> Boolean) {
+        val koniec = System.currentTimeMillis() + ms
+        while (!podmienka()) {
+            if (System.currentTimeMillis() > koniec) error("nedočkal som sa: $co")
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+    }
+
+    private fun pusti() = cakaj("vlákna", podmienka = object : () -> Boolean {
+        var kolo = 0
+        override fun invoke() = kolo++ > 30
+    })
+
+    @Test
+    fun `zaloha sa da obnovit bez straty a nic nezostane navyse`() = runTest {
+        val cvik = repo.cvikyRebrika("kliky").first()
+        val t = repo.zacniTrening(20, rodinny = false)
+        repo.zapisSeriu(t, "sila", 1, cvik, 10, 9, rir = 1, zatazKg = 8.75)
+        repo.ukonciTrening(t, pocitPo = 3)
+        repo.prefs.jednorucky = sk.havrila.cvicime.domain.Jednorucky(17.5, 2.5)
+        repo.prefs.ulozZataz(0, "veslovanie-2", 11.25)
+        val pred = repo.denik.trening(t)!!
+        val json = repo.exportujJson()
+        val treningov = repo.denik.pocetTreningovOd(0)
+
+        // Po zálohe sa všeličo zmení - obnova to má vrátiť presne na stav zálohy.
+        val dalsi = repo.zacniTrening(30, rodinny = false)
+        repo.zapisSeriu(dalsi, "sila", 1, cvik, 10, 30, rir = 3)
+        repo.ukonciTrening(dalsi, pocitPo = null)
+        repo.denik.zmazTrening(t)
+        repo.prefs.jednorucky = sk.havrila.cvicime.domain.Jednorucky(5.0, 1.25)
+        repo.prefs.ulozZataz(0, "veslovanie-2", 1.25)
+
+        assertEquals(treningov, repo.pozriZalohu(json).treningov)
+        repo.obnovZoZalohy(json)
+
+        assertEquals(treningov, repo.denik.pocetTreningovOd(0))
+        assertEquals("tréning po zálohe nesmie zostať", null, repo.denik.trening(dalsi))
+        assertEquals("záznam tréningu do posledného poľa", pred, repo.denik.trening(t))
+        val s = repo.denik.serieTreningu(t).single()
+        assertEquals(9, s.skutocnaHodnota)
+        assertEquals(8.75, s.zatazKg!!, 0.0)
+        assertEquals(17.5, repo.prefs.jednorucky.maxKg, 0.0)
+        assertEquals(11.25, repo.prefs.zataz(0, "veslovanie-2")!!, 0.0)
+        // Druhá záloha je rovnaká ako prvá = nič sa po ceste nestratilo.
+        fun kopia(j: String) = org.json.JSONObject(j).getJSONObject("zaloha").toString()
+        assertEquals(kopia(json), kopia(repo.exportujJson()))
+        repo.prefs.jednorucky = sk.havrila.cvicime.domain.Jednorucky() // nastavenia sú spoločné pre ďalšie testy
+    }
+
+    @Test
+    fun `chybna zaloha nic nezmeni`() = runTest {
+        val cvik = repo.cvikyRebrika("kliky").first()
+        val t = repo.zacniTrening(20, rodinny = false)
+        repo.zapisSeriu(t, "sila", 1, cvik, 10, 9, rir = 1)
+        repo.ukonciTrening(t, pocitPo = null)
+        val dobra = org.json.JSONObject(repo.exportujJson())
+
+        suspend fun chyba(json: String): String = try {
+            repo.obnovZoZalohy(json)
+            error("mala sa odmietnuť")
+        } catch (z: sk.havrila.cvicime.data.ChybnaZaloha) {
+            z.message.orEmpty()
+        }
+        assertTrue(chyba("toto nie je json").contains("nedá prečítať"))
+        assertTrue(chyba("{}").contains("nie je záloha"))
+        assertTrue(chyba("""{"appka":"Cvičíme","treningy":[]}""").contains("staršej verzie"))
+        val nova = org.json.JSONObject(dobra.toString()).apply { getJSONObject("zaloha").put("verzia_databazy", 99) }
+        assertTrue(chyba(nova.toString()).contains("novšej verzie"))
+
+        // Poškodenie, ktoré sa ukáže až uprostred zápisu: dva riadky s rovnakým id.
+        val rozbita = org.json.JSONObject(dobra.toString())
+        rozbita.getJSONObject("zaloha").getJSONObject("tabulky").getJSONArray("trening").apply { put(getJSONObject(0)) }
+        assertTrue(runCatching { repo.obnovZoZalohy(rozbita.toString()) }.isFailure)
+        assertEquals("pri chybe sa musí vrátiť všetko", 9, repo.denik.serieTreningu(t).single().skutocnaHodnota)
+        assertNotNull(repo.denik.trening(t))
+    }
+
+    @Test
+    fun `po zabiti appky trening pokracuje a nezalozi sa novy`() {
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
+        val prvy = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        prvy.spusti(20, emptyList())
+        cakaj("štart") { prvy.stav.value == sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.PAUZA }
+        val id = repo.prefs.beziaciTreningId
+        assertTrue(id > 0)
+        repeat(3) { prvy.pauzaSkoncila(); prvy.hotovoCvicenie(); if (prvy.stav.value.name == "OTAZKA") prvy.odpovedRir(sk.havrila.cvicime.data.model.Rir.JEDNO_DVE, null) }
+        pusti()
+        val index = prvy.index.value
+        val kroky = prvy.kroky.value
+        assertEquals(3, index)
+
+        // Nový model = nový proces: v pamäti nič, len denník a súbor.
+        val druhy = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        druhy.obnovRozrobeny()
+        cakaj("obnova") { druhy.obnoveny.value || druhy.zavri.value }
+        assertTrue("má sa dať pokračovať", druhy.obnoveny.value)
+        assertTrue("čaká na Pokračovať", druhy.pozastavene.value)
+        assertEquals("ten istý tréning", id, repo.prefs.beziaciTreningId)
+        assertEquals(index, druhy.index.value)
+        assertEquals("plán do posledného poľa", kroky, druhy.kroky.value)
+
+        druhy.pokracuj(); druhy.pauzaSkoncila(); druhy.hotovoCvicenie()
+        if (druhy.stav.value.name == "OTAZKA") druhy.odpovedRir(sk.havrila.cvicime.data.model.Rir.JEDNO_DVE, null)
+        druhy.ukonci()
+        cakaj("súhrn") { druhy.suhrn.value != null }
+        val serie = kotlinx.coroutines.runBlocking { repo.denik.serieTreningu(id) }
+        assertEquals("tri série pred zabitím a jedna po ňom", listOf(1, 2, 3, 4), serie.map { it.poradie })
+
+        // Dokončený tréning: ďalší návrat nič nespustí, len zavrie prehrávač.
+        val treti = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        treti.obnovRozrobeny()
+        cakaj("zavretie") { treti.zavri.value || treti.obnoveny.value }
+        assertTrue(treti.zavri.value)
+        assertEquals(-1L, repo.prefs.beziaciTreningId)
+    }
+
+    @Test
+    fun `rozrobeny trening plati tri hodiny`() {
+        val m = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        m.spusti(20, emptyList())
+        cakaj("štart") { m.stav.value == sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.PAUZA }
+        pusti()
+        val u = sk.havrila.cvicime.trening.RozrobenyUlozisko
+        val hodina = 60 * 60 * 1000L
+        kotlinx.coroutines.runBlocking {
+            assertTrue(u.daSaPokracovat(repo, System.currentTimeMillis() + 2 * hodina))
+            assertFalse(u.daSaPokracovat(repo, System.currentTimeMillis() + 4 * hodina))
+        }
+        m.ukonci()
+        cakaj("koniec") { m.suhrn.value != null }
+    }
+
+    /** Pred 0.12.1 dostal dvojročný prvú dvojicu cvikov vybranú podľa šesťročného. */
+    @Test
+    fun `dvom detom sa hned ponuknu cviky podla mladsieho`() {
+        val (velke, male) = kotlinx.coroutines.runBlocking {
+            repo.ulozDieta(sk.havrila.cvicime.data.denik.DietaEntity(meno = "Veľké", vek = 9, farba = 1)) to
+                repo.ulozDieta(sk.havrila.cvicime.data.denik.DietaEntity(meno = "Malé", vek = 2, farba = 2))
+        }
+        repeat(12) {
+            val m = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+            m.spusti(10, listOf(velke, male))
+            cakaj("štart") { m.stav.value == sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.PAUZA }
+            val moznosti = m.detsky.value!!.moznosti
+            assertTrue("ponúklo sa: ${moznosti.map { "${it.id} od ${it.minVek}" }}", moznosti.size == 2 && moznosti.all { it.minVek <= 2 })
+            m.ukonci()
+            cakaj("koniec") { m.suhrn.value != null }
+        }
+    }
+
+    private val pauza = sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.PAUZA
+    private val otazka = sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.OTAZKA
+
+    /** Spustí tréning a cvičí, kým nenastane [zastav] (najviac 40 krokov). */
+    private fun cvicDo(
+        dospely: Long = -1,
+        deti: List<Long> = emptyList(),
+        zastav: (sk.havrila.cvicime.ui.obrazovky.PrehravacModel) -> Boolean,
+    ): sk.havrila.cvicime.ui.obrazovky.PrehravacModel {
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
+        val m = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        m.spusti(30, deti, dospely)
+        cakaj("štart") { m.stav.value == pauza }
+        repeat(40) {
+            if (zastav(m)) { pusti(); return m }
+            when (m.stav.value) {
+                pauza -> m.pauzaSkoncila()
+                otazka -> m.odpovedRir(sk.havrila.cvicime.data.model.Rir.JEDNO_DVE, null)
+                else -> m.hotovoCvicenie()
+            }
+        }
+        error("nenastalo to")
+    }
+
+    private fun obnov(): sk.havrila.cvicime.ui.obrazovky.PrehravacModel {
+        val m = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        m.obnovRozrobeny()
+        cakaj("obnova") { m.stav.value != sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.NACITAVA || m.zavri.value }
+        assertFalse(m.zavri.value)
+        return m
+    }
+
+    /** Dopíše uzavretie z Domova aj to, čo mal prehrávač len rozpísané. */
+    @Test
+    fun `uzavretie prerusenho treningu nestrati seriu partnerky ani ucast deti`() {
+        val (ona, dieta) = kotlinx.coroutines.runBlocking {
+            repo.ulozUcastnika(sk.havrila.cvicime.data.denik.UcastnikEntity(meno = "Partnerka", farba = 1)) to
+                repo.ulozDieta(sk.havrila.cvicime.data.denik.DietaEntity(meno = "Dieťa", vek = 6, farba = 1))
+        }
+        val m = cvicDo(dospely = ona, deti = listOf(dieta)) { it.partnerZapis.value != null && it.stav.value == pauza }
+        m.dietaVybralo(m.detsky.value!!.moznosti.first()); m.dietaSpravilo()
+        val rozpisana = m.partnerZapis.value!!.krok.polozka.cvik.id
+        pusti()
+        val id = repo.prefs.beziaciTreningId
+        kotlinx.coroutines.runBlocking {
+            val pred = repo.denik.serieTreningu(id).count { it.ucastnikId == ona }
+            repo.uzavriPreruseny(id)
+            val jej = repo.denik.serieTreningu(id).filter { it.ucastnikId == ona }
+            assertEquals("rozpísaná séria sa dopíše", pred + 1, jej.size)
+            assertEquals(rozpisana, jej.last().cvikId)
+            assertEquals(1, repo.denik.ucastiTreningu(id).single { it.dietaId == dieta }.splneneKroky)
+            assertTrue(repo.denik.trening(id)!!.dokonceny)
+        }
+    }
+
+    @Test
+    fun `obnova v otazke po serii sa pyta dalej a partnerku si pamata`() {
+        val ona = kotlinx.coroutines.runBlocking { repo.ulozUcastnika(sk.havrila.cvicime.data.denik.UcastnikEntity(meno = "Partnerka", farba = 1)) }
+        val m = cvicDo(dospely = ona) { it.stav.value == otazka && it.partnerZapis.value != null }
+        m.upravPartnera { it.copy(hodnota = 7) }
+        pusti()
+        val n = obnov()
+        assertEquals(otazka, n.stav.value)
+        assertEquals(m.index.value, n.index.value)
+        assertEquals(7, n.partnerZapis.value!!.hodnota)
+        assertFalse("otázka sama čaká, pozastavenie by ju len zakrylo", n.pozastavene.value)
+        n.ukonci()
+        cakaj("koniec") { n.suhrn.value != null }
+    }
+
+    /** Medzera, keď bola appka zabitá, sa do trvania neráta a séria navyše v denníku sa neponúkne znova. */
+    @Test
+    fun `obnova vynecha medzeru a zosuladi sa s dennikom`() {
+        val m = cvicDo { it.stav.value == pauza && it.index.value == 2 }
+        val id = repo.prefs.beziaciTreningId
+        val u = sk.havrila.cvicime.trening.RozrobenyUlozisko
+        val hodina = 60 * 60 * 1000L
+        kotlinx.coroutines.runBlocking {
+            val r = u.nacitaj(repo)!!
+            u.uloz(repo, r.copy(ulozeneMs = r.ulozeneMs - hodina))
+            repo.denik.aktualizujTrening(repo.denik.trening(id)!!.let { it.copy(zaciatok = it.zaciatok - hodina - 60_000) })
+            // Denník o jednu sériu ďalej než súbor.
+            repo.zapisSeriu(id, r.kroky[2].blok.kluc, r.poradieSerie + 1, r.kroky[2].polozka.cvik, 10, 10, rir = 1)
+        }
+        val n = obnov()
+        assertEquals(m.index.value + 1, n.index.value)
+        val trvanie = System.currentTimeMillis() - n.zaciatok.value
+        assertTrue("trvanie ${trvanie / 1000} s", trvanie in 50_000..120_000)
+        n.ukonci()
+        cakaj("koniec") { n.suhrn.value != null }
+    }
 }

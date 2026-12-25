@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Info
@@ -105,7 +106,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sk.havrila.cvicime.BuildConfig
 import sk.havrila.cvicime.aktualizacia.AppUpdater
 import sk.havrila.cvicime.data.Repozitar
@@ -239,26 +242,88 @@ class NastaveniaModel(app: Application) : AndroidViewModel(app) {
     /** Export denníka do Downloads cez MediaStore - bez povolení, bez SAF dialógov. */
     fun exportuj(kontext: android.content.Context, vysledok: (String) -> Unit) {
         viewModelScope.launch {
-            try {
-                val json = repo.exportujJson()
-                val nazov = "cvicime-zaloha-${java.time.LocalDate.now()}.json"
+            vysledok(
+                try {
+                    "Uložené do Downloads ako ${ulozDoDownloads(kontext, "cvicime-zaloha")}"
+                } catch (t: Throwable) {
+                    "Export zlyhal: ${t.message}"
+                }
+            )
+        }
+    }
+
+    /** Vráti názov súboru; keď sa zapísať nepodarí, vyhodí výnimku (nikdy netvrdí úspech bez súboru). */
+    private suspend fun ulozDoDownloads(kontext: android.content.Context, predpona: String): String {
+        val json = repo.exportujJson()
+        val cas = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))
+        val nazov = "$predpona-$cas.json"
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+            // Android 8 a 9 spoločný priečinok bez povolenia nedá - súbor ide do priečinka appky.
+            val priecinok = kontext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: error("úložisko nie je dostupné")
+            withContext(Dispatchers.IO) { java.io.File(priecinok, nazov).writeText(json) }
+            return "$nazov (priečinok appky)"
+        }
+        withContext(Dispatchers.IO) {
                 val hodnoty = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.Downloads.DISPLAY_NAME, nazov)
                     put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
                 }
                 val uri = kontext.contentResolver.insert(
                     android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, hodnoty,
-                )
-                if (uri == null) {
-                    vysledok("Nepodarilo sa vytvoriť súbor.")
-                    return@launch
-                }
-                kontext.contentResolver.openOutputStream(uri)?.use {
-                    it.write(json.toByteArray(Charsets.UTF_8))
-                }
-                vysledok("Uložené do Downloads ako $nazov")
+                ) ?: error("súbor sa nepodarilo vytvoriť")
+                val von = kontext.contentResolver.openOutputStream(uri) ?: error("do súboru sa nedá zapisovať")
+                von.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }
+        return nazov
+    }
+
+    /** Záloha vybraná na obnovu - čaká na potvrdenie. */
+    data class NaObnovu(val json: String, val obsah: sk.havrila.cvicime.data.ObsahZalohy, val terazTreningov: Int)
+
+    private val _naObnovu = MutableStateFlow<NaObnovu?>(null)
+    val naObnovu = _naObnovu.asStateFlow()
+
+    /** Správa pod riadkom „Obnoviť zo zálohy". */
+    private val _stavObnovy = MutableStateFlow<String?>(null)
+    val stavObnovy = _stavObnovy.asStateFlow()
+
+    private val _obnovujem = MutableStateFlow(false)
+    val obnovujem = _obnovujem.asStateFlow()
+
+    fun vyberZalohu(kontext: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            _stavObnovy.value = null
+            try {
+                val json = withContext(Dispatchers.IO) {
+                    kontext.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                } ?: error("súbor sa nedá otvoriť")
+                _naObnovu.value = NaObnovu(json, repo.pozriZalohu(json), repo.denik.pocetTreningovOd(0))
+            } catch (z: sk.havrila.cvicime.data.ChybnaZaloha) {
+                _stavObnovy.value = z.message
             } catch (t: Throwable) {
-                vysledok("Export zlyhal: ${t.message}")
+                _stavObnovy.value = "Súbor sa nepodarilo otvoriť: ${t.message}"
+            }
+        }
+    }
+
+    fun zrusObnovu() { _naObnovu.value = null }
+
+    /** Najprv odloží súčasný stav do Downloads, až potom nahrádza. Keď sa odložiť nedá, nič nemení. */
+    fun obnovZalohu(kontext: android.content.Context, hotovo: () -> Unit) {
+        val z = _naObnovu.value ?: return
+        _naObnovu.value = null
+        _obnovujem.value = true
+        viewModelScope.launch {
+            try {
+                val odlozene = ulozDoDownloads(kontext, "cvicime-pred-obnovou")
+                repo.obnovZoZalohy(z.json)
+                _stavObnovy.value = "Obnovené: ${z.obsah.treningov} ${sklonuj(z.obsah.treningov, "tréning", "tréningy", "tréningov")}. " +
+                    "Predošlý stav je v Downloads ako $odlozene."
+                hotovo()
+            } catch (t: Throwable) {
+                _stavObnovy.value = "Obnova sa nepodarila, nič sa nezmenilo: ${t.message}"
+            } finally {
+                _obnovujem.value = false
             }
         }
     }
@@ -308,6 +373,14 @@ fun NastaveniaObrazovka(
     var dialogDospely by rememberSaveable { mutableStateOf<Long?>(null) }
     var exportujem by remember { mutableStateOf(false) }
     var stavExportu by remember { mutableStateOf<String?>(null) }
+    val naObnovu by model.naObnovu.collectAsStateWithLifecycle()
+    val stavObnovy by model.stavObnovy.collectAsStateWithLifecycle()
+    val obnovujem by model.obnovujem.collectAsStateWithLifecycle()
+    // Po obnove sa obrazovka poskladá nanovo - prepínače si inak držia hodnoty spred obnovy.
+    val aktivita = androidx.activity.compose.LocalActivity.current
+    val vyberSuboru = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) model.vyberZalohu(kontext, uri) }
     var stavTestu by remember { mutableStateOf<String?>(null) }
 
     var upravujemKotvu by remember { mutableStateOf(false) }
@@ -646,8 +719,8 @@ fun NastaveniaObrazovka(
                 farba = farbaData,
                 titul = "Exportovať zálohu",
                 popis = stavExportu
-                    ?: "Celý denník (tréningy, testy, ciele, zvieratá, dospelí aj vlastné tréningy) ako JSON do " +
-                        "priečinka Downloads. Slúži ako záloha na čítanie, späť sa zatiaľ načítať nedá.",
+                    ?: "Celý denník (tréningy, testy, ciele, zvieratá, dospelí aj vlastné tréningy) a nastavenia " +
+                        "do priečinka Downloads. Dá sa z neho všetko obnoviť, aj v novom telefóne.",
                 onClick = if (exportujem) {
                     null
                 } else {
@@ -665,6 +738,39 @@ fun NastaveniaObrazovka(
                 } else {
                     null
                 },
+            )
+            Oddelovac()
+            RiadokNastavenia(
+                ikona = Icons.Outlined.Restore,
+                farba = farbaData,
+                titul = "Obnoviť zo zálohy",
+                popis = stavObnovy ?: "Načíta súbor zálohy a nahradí ním denník aj nastavenia. Najprv ukáže, čo v zálohe je.",
+                onClick = if (obnovujem) null else ({ vyberSuboru.launch(arrayOf("*/*")) }),
+                vpravo = if (obnovujem) {
+                    { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp) }
+                } else {
+                    null
+                },
+            )
+        }
+
+        naObnovu?.let { z ->
+            val den = java.time.LocalDate.ofEpochDay(z.obsah.epochDen)
+            AlertDialog(
+                onDismissRequest = model::zrusObnovu,
+                title = { Text("Obnoviť zálohu z ${den.dayOfMonth}. ${den.monthValue}. ${den.year}?") },
+                text = {
+                    Text(
+                        "V zálohe: ${z.obsah.treningov} ${sklonuj(z.obsah.treningov, "tréning", "tréningy", "tréningov")}, " +
+                            "${z.obsah.serii} ${sklonuj(z.obsah.serii, "séria", "série", "sérií")}. " +
+                            "Teraz v appke: ${z.terazTreningov} ${sklonuj(z.terazTreningov, "tréning", "tréningy", "tréningov")}.\n\n" +
+                            "Záloha nahradí všetko, čo je v appke teraz. Súčasný stav najprv uložím do Downloads, aby sa dal vrátiť."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { model.obnovZalohu(kontext) { aktivita?.recreate() } }) { Text("Obnoviť") }
+                },
+                dismissButton = { TextButton(onClick = model::zrusObnovu) { Text("Zrušiť") } },
             )
         }
 

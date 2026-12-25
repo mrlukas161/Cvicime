@@ -191,7 +191,11 @@ object AppUpdater {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Cvicime")
             }
-            if (spojenie.responseCode !in 200..299) return@withContext "Sťahovanie zlyhalo (${spojenie.responseCode})."
+            if (spojenie.responseCode !in 200..299) {
+                val text = "Sťahovanie zlyhalo (${spojenie.responseCode}). Skús to neskôr."
+                _chybaStiahnutia.value = text // inak by dialóg po ťuknutí neukázal nič
+                return@withContext text
+            }
 
             val celkom = spojenie.contentLength.toLong()
             var stiahnute = 0L

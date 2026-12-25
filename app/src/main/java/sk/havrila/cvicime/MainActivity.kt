@@ -271,7 +271,7 @@ object Cesty {
     const val DOMOV = "domov"
     const val PROGRES = "progres"
     /** dospely = druhý dospelý popri hlavnom (-1 = nikto), hlavny = čí plán vedie (0 = tvoj). */
-    const val PREHRAVAC = "prehravac/{minuty}/{dieta}?dospely={dospely}&hlavny={hlavny}&vlastny={vlastny}"
+    const val PREHRAVAC = "prehravac/{minuty}/{dieta}?dospely={dospely}&hlavny={hlavny}&vlastny={vlastny}&obnova={obnova}"
     /** Editor vlastného tréningu; id 0 = nový. */
     const val VLASTNY = "vlastny/{id}"
     const val KNIZNICA = "kniznica"
@@ -284,6 +284,8 @@ object Cesty {
 
     fun prehravac(minuty: Int, dieta: Long) = "prehravac/$minuty/$dieta"
     fun vlastny(id: Long) = "vlastny/$id"
+    /** Pokračovať v tréningu, ktorý prerušil systém. */
+    fun prehravacObnova() = "prehravac/30/-1?obnova=1"
     fun prehravacVlastny(id: Long, dieta: String, dospely: Long, hlavny: Long) =
         "prehravac/30/$dieta?dospely=$dospely&hlavny=$hlavny&vlastny=$id"
     /** [dieta] = id detí oddelené čiarkou („1,3"), „-1" = bez detí. */
@@ -467,6 +469,14 @@ private fun Plocha(vyplnStav: State<PaddingValues>, sListou: Boolean, obsah: @Co
     }
 }
 
+/**
+ * Späť len z obrazovky, ktorá je práve navrchu. Druhé ťuknutie počas odchodu (napr. dvojité „Zavrieť"
+ * na súhrne) by inak vyhodilo aj Dnes a ostala by prázdna plocha.
+ */
+private fun NavHostController.spatZ(zaznam: NavBackStackEntry) {
+    if (currentBackStackEntry?.id == zaznam.id) popBackStack()
+}
+
 @Composable
 private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
     // Graf navigácie sa nesmie skladať znova pri každej zmene insetov (klávesnica, lišta) -
@@ -487,11 +497,12 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
                     naOnboarding = { navigacia.navigate(Cesty.ONBOARDING) },
                     naTest = { navigacia.navigate(Cesty.TEST) },
                     naPrehravac = { minuty, dieta, dospely, hlavny ->
-                        navigacia.navigate(Cesty.prehravac(minuty, dieta, dospely, hlavny))
+                        navigacia.navigate(Cesty.prehravac(minuty, dieta, dospely, hlavny)) { launchSingleTop = true }
                     },
                     naVlastny = { id -> navigacia.navigate(Cesty.vlastny(id)) },
+                    naPokracovanie = { navigacia.navigate(Cesty.prehravacObnova()) { launchSingleTop = true } },
                     naSpustiVlastny = { id, dieta, dospely, hlavny ->
-                        navigacia.navigate(Cesty.prehravacVlastny(id, dieta, dospely, hlavny))
+                        navigacia.navigate(Cesty.prehravacVlastny(id, dieta, dospely, hlavny)) { launchSingleTop = true }
                     },
                     // Rovnako ako ťuk na záložku Nastavenia (sekcia Rodina).
                     naRodinu = {
@@ -509,14 +520,14 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
                 ProgresObrazovka(naTest = { navigacia.navigate(Cesty.TEST) })
             }
         }
-        composable(Cesty.ONBOARDING) {
+        composable(Cesty.ONBOARDING) { zaznam ->
             Plocha(vyplnStav, sListou = false) {
-                OnboardingObrazovka(hotovo = { navigacia.popBackStack() })
+                OnboardingObrazovka(hotovo = { navigacia.spatZ(zaznam) })
             }
         }
-        composable(Cesty.TEST) {
+        composable(Cesty.TEST) { zaznam ->
             Plocha(vyplnStav, sListou = false) {
-                TestObrazovka(hotovo = { navigacia.popBackStack() })
+                TestObrazovka(hotovo = { navigacia.spatZ(zaznam) })
             }
         }
         composable(
@@ -526,6 +537,7 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
                 navArgument("dospely") { type = NavType.StringType; defaultValue = "-1" },
                 navArgument("hlavny") { type = NavType.StringType; defaultValue = "0" },
                 navArgument("vlastny") { type = NavType.StringType; defaultValue = "-1" },
+                navArgument("obnova") { type = NavType.StringType; defaultValue = "0" },
             ),
         ) { zaznam ->
             val minuty = zaznam.arguments?.getString("minuty")?.toIntOrNull() ?: 30
@@ -540,10 +552,11 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
                     minuty = minuty,
                     dietaId = dieta,
                     detiIds = deti,
-                    hotovo = { navigacia.popBackStack() },
+                    hotovo = { navigacia.spatZ(zaznam) },
                     dospelyId = dospely,
                     hlavnyId = hlavny,
                     vlastnyId = vlastny,
+                    obnova = zaznam.arguments?.getString("obnova") == "1",
                 )
             }
         }
@@ -555,7 +568,7 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
         composable(Cesty.REBRIK) { zaznam ->
             val id = zaznam.arguments?.getString("rebrikId").orEmpty()
             Plocha(vyplnStav, sListou = false) {
-                RebrikObrazovka(rebrikId = id, spat = { navigacia.popBackStack() })
+                RebrikObrazovka(rebrikId = id, spat = { navigacia.spatZ(zaznam) })
             }
         }
         composable(Cesty.HISTORIA) {
@@ -578,13 +591,13 @@ private fun Navigacia(navigacia: NavHostController, vypln: PaddingValues) {
         composable(Cesty.CLANOK) { zaznam ->
             val id = zaznam.arguments?.getString("clanokId").orEmpty()
             Plocha(vyplnStav, sListou = false) {
-                ClanokObrazovka(clanokId = id, spat = { navigacia.popBackStack() })
+                ClanokObrazovka(clanokId = id, spat = { navigacia.spatZ(zaznam) })
             }
         }
         composable(Cesty.VLASTNY) { zaznam ->
             val id = zaznam.arguments?.getString("id")?.toLongOrNull() ?: 0L
             Plocha(vyplnStav, sListou = false) {
-                VlastnyTreningObrazovka(id = id, spat = { navigacia.popBackStack() })
+                VlastnyTreningObrazovka(id = id, spat = { navigacia.spatZ(zaznam) })
             }
         }
         composable(Cesty.ZBIERKA) {

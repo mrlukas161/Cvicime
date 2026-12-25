@@ -143,7 +143,7 @@ class HistoriaModel(app: Application) : AndroidViewModel(app) {
                 podlaDna[t.epochDen].orEmpty().forEach { r ->
                     serie.firstOrNull {
                         !it.preskocena && it.ucastnikId == ucastnikId && it.cvikId == r.cvikId &&
-                            it.skutocnaHodnota == r.hodnota
+                            it.skutocnaHodnota == r.hodnota && it.zatazKg == r.zatazKg
                     }?.let { rekordneSerie += it.id }
                 }
             }

@@ -82,6 +82,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -89,7 +91,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -166,26 +170,32 @@ class ProgresModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = Repozitar.ziskaj(app)
 
-    val dnes: Long = repo.dnes()
+    /** Appka môže na pozadí prežiť polnoc aj celý týždeň - deň sa preto obnovuje v [obnov]. */
+    private val _dnes = MutableStateFlow(repo.dnes())
+    val dnes = _dnes.asStateFlow()
 
     /** Prvý deň kalendára aktivity - pondelok pred 15 týždňami. */
-    val zaciatokKalendara: Long = repo.zaciatokTyzdna(dnes) - (TYZDNOV_KALENDARA - 1) * 7L
+    fun zaciatokKalendara(den: Long): Long = repo.zaciatokTyzdna(den) - (TYZDNOV_KALENDARA - 1) * 7L
 
     /** null = ešte sa načítava (aby neprebleskol prázdny stav). */
-    val statistiky: StateFlow<ProgresStatistiky?> = combine(
-        repo.suhrnTreningovTok(0),
-        repo.suhrnTreningovTok(LocalDate.ofEpochDay(dnes).withDayOfMonth(1).toEpochDay()),
-        repo.pocetSeriiTok(),
-    ) { spolu, mesiac, serie ->
-        ProgresStatistiky(
-            treningov = spolu.pocet,
-            trvanieMs = spolu.trvanieMs,
-            serii = serie,
-            treningovTentoMesiac = mesiac.pocet,
-        )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val statistiky: StateFlow<ProgresStatistiky?> = _dnes.flatMapLatest { den ->
+        combine(
+            repo.suhrnTreningovTok(0),
+            repo.suhrnTreningovTok(LocalDate.ofEpochDay(den).withDayOfMonth(1).toEpochDay()),
+            repo.pocetSeriiTok(),
+        ) { spolu, mesiac, serie ->
+            ProgresStatistiky(
+                treningov = spolu.pocet,
+                trvanieMs = spolu.trvanieMs,
+                serii = serie,
+                treningovTentoMesiac = mesiac.pocet,
+            )
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val dniTreningov: StateFlow<Set<Long>> = repo.dniTreningovTok(zaciatokKalendara)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dniTreningov: StateFlow<Set<Long>> = _dnes.flatMapLatest { repo.dniTreningovTok(zaciatokKalendara(it)) }
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
@@ -248,6 +258,7 @@ class ProgresModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun obnov() {
+        _dnes.value = repo.dnes()
         viewModelScope.launch {
             val urovne = repo.denik.urovne().associate { it.rebrikId to it.uroven }
             val maxy = repo.katalog.maxUrovne().associate { it.rebrikId to it.maxUroven }
@@ -346,7 +357,9 @@ fun ProgresObrazovka(naTest: () -> Unit, model: ProgresModel = viewModel()) {
     val mapa by model.mapa.collectAsStateWithLifecycle()
     var dialogMiera by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { model.obnov() }
+    // Aj po návrate do appky z pozadia, nielen pri prepnutí záložky.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.obnov() }
+    val dnes by model.dnes.collectAsStateWithLifecycle()
 
     val stat = statistiky
     val maTreningy = stat != null && stat.treningov > 0
@@ -380,7 +393,7 @@ fun ProgresObrazovka(naTest: () -> Unit, model: ProgresModel = viewModel()) {
         if (stat != null && maTreningy) {
             item(key = "statistiky") { MriezkaStatistik(stat, Modifier.animateItem()) }
             item(key = "kalendar") {
-                KartaKalendara(dni, model.zaciatokKalendara, model.dnes, Modifier.animateItem())
+                KartaKalendara(dni, model.zaciatokKalendara(dnes), dnes, Modifier.animateItem())
             }
         }
 

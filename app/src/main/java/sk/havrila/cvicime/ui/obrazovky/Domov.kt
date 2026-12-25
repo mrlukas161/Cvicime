@@ -70,6 +70,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,6 +119,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import sk.havrila.cvicime.data.Repozitar
+import sk.havrila.cvicime.trening.RozrobenyUlozisko
 import sk.havrila.cvicime.data.denik.CielEntity
 import sk.havrila.cvicime.data.denik.DietaEntity
 import sk.havrila.cvicime.data.denik.TreningEntity
@@ -265,6 +267,10 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
     private val _nedokonceny = MutableStateFlow<TreningEntity?>(null)
     val nedokonceny = _nedokonceny.asStateFlow()
 
+    /** V nedokončenom tréningu sa dá ešte pokračovať (neubehli 3 hodiny a plán je uložený). */
+    private val _daSaPokracovat = MutableStateFlow(false)
+    val daSaPokracovat = _daSaPokracovat.asStateFlow()
+
     init {
         viewModelScope.launch {
             repo.detiTok().collectLatest { _deti.value = it }
@@ -313,6 +319,9 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
      * pondelok týždňa a prepočíta plán. Volá sa pri každom ON_RESUME obrazovky.
      */
     fun obnov() {
+        // Nastavenia sa mohli zmeniť aj mimo tejto obrazovky (obnova zo zálohy).
+        _nastavenie.value = repo.prefs.nastavenieTreningu
+        _minuty.value = repo.prefs.poslednyCasMinut
         _pondelok.value = repo.zaciatokTyzdna(repo.dnes())
         _obnova.value = _obnova.value + 1
         viewModelScope.launch {
@@ -321,8 +330,10 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
             val id = repo.prefs.beziaciTreningId
             if (id > 0) {
                 val t = repo.denik.trening(id)
-                if (t != null && !t.dokonceny) _nedokonceny.value = t
-                else {
+                if (t != null && !t.dokonceny) {
+                    _daSaPokracovat.value = RozrobenyUlozisko.daSaPokracovat(repo)
+                    _nedokonceny.value = t
+                } else {
                     _nedokonceny.value = null
                     repo.prefs.beziaciTreningId = -1
                 }
@@ -350,7 +361,7 @@ class DomovModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (ulozit) {
                 // Rovnaké uzavretie ako z prehrávača - vrátane vyhodnotenia postupov.
-                repo.ukonciTrening(t.id, pocitPo = null)
+                repo.uzavriPreruseny(t.id)
             } else {
                 repo.denik.zmazTrening(t.id)
             }
@@ -407,6 +418,8 @@ fun DomovObrazovka(
     naPrehravac: (Int, String, Long, Long) -> Unit,
     naRodinu: () -> Unit = {},
     naVlastny: (Long) -> Unit = {},
+    /** pokračovať v tréningu, ktorý prerušil systém */
+    naPokracovanie: () -> Unit = {},
     naSpustiVlastny: (Long, String, Long, Long) -> Unit = { _, _, _, _ -> },
     model: DomovModel = viewModel(),
 ) {
@@ -428,6 +441,7 @@ fun DomovObrazovka(
     var popriNaCas by remember(dospeli) { mutableStateOf(dospeli.associate { it.id to model.naCasUcastnika(it.id) }) }
     val nastavenie by model.nastavenie.collectAsStateWithLifecycle()
     val nedokonceny by model.nedokonceny.collectAsStateWithLifecycle()
+    val daSaPokracovat by model.daSaPokracovat.collectAsStateWithLifecycle()
     val vlastne by model.vlastne.collectAsStateWithLifecycle()
 
     // Kto dnes cvičí: ty (vypnuteľný), najviac jeden ďalší dospelý a najviac jedno dieťa
@@ -469,7 +483,12 @@ fun DomovObrazovka(
         }
 
         nedokonceny?.let { t ->
-            NedokoncenyKarta(t, naUloz = { model.uzavriNedokonceny(true) }, naZahod = { model.uzavriNedokonceny(false) })
+            NedokoncenyKarta(
+                t,
+                naPokracovanie = naPokracovanie.takeIf { daSaPokracovat },
+                naUloz = { model.uzavriNedokonceny(true) },
+                naZahod = { model.uzavriNedokonceny(false) },
+            )
         }
 
         // Otázka na prekážku po výpadku. Nie „prečo si zlyhal", ale „čo prekážalo" -
@@ -1102,21 +1121,39 @@ private fun PauzaRiadok(popis: String, sekundy: Int, rozsah: IntRange, naZmenu: 
 
 /** Tréning prerušený systémom (zabitý proces, vybitý telefón): séria sú uložené, treba ho uzavrieť. */
 @Composable
-private fun NedokoncenyKarta(t: TreningEntity, naUloz: () -> Unit, naZahod: () -> Unit) {
+private fun NedokoncenyKarta(t: TreningEntity, naPokracovanie: (() -> Unit)?, naUloz: () -> Unit, naZahod: () -> Unit) {
+    var potvrdenie by rememberSaveable { mutableStateOf(false) }
+    // Jedno ťuknutie = jedna voľba; druhé počas prechodu by otvorilo alebo uzavrelo ten istý tréning ešte raz.
+    var zvolene by remember(t.id) { mutableStateOf(false) }
+    val raz: (() -> Unit) -> Unit = { akcia -> if (!zvolene) { zvolene = true; akcia() } }
     val cas = "%02d:%02d".format(t.minutyDna / 60, t.minutyDna % 60)
     TonovanaKarta(farba = MaterialTheme.colorScheme.primary) {
         Text("Nedokončený tréning", style = stylNadpisuKarty())
         Spacer(Modifier.height(6.dp))
         Text(
-            "Tréning z $cas sa neukončil — appku zrejme zavrel systém. Odcvičené série sú uložené. " +
-                "Uzavriem ho a vyhodnotím postupy, alebo ho zahodím?",
+            "Tréning z $cas sa neukončil — appku zrejme zavrel systém. Zapísané série sú uložené. " +
+                if (naPokracovanie != null) "Môžeš pokračovať tam, kde si skončil." else "Uzavriem ho a vyhodnotím postupy, alebo ho zahodím?",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = naUloz, modifier = Modifier.heightIn(min = 48.dp)) { Text("Uložiť a uzavrieť") }
-            TextButton(onClick = naZahod, modifier = Modifier.heightIn(min = 48.dp)) { Text("Zahodiť") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (naPokracovanie != null) {
+                Button(onClick = { raz(naPokracovanie) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Pokračovať") }
+                OutlinedButton(onClick = { raz(naUloz) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Uložiť a uzavrieť") }
+            } else {
+                Button(onClick = { raz(naUloz) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Uložiť a uzavrieť") }
+            }
+            TextButton(onClick = { potvrdenie = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Zahodiť") }
+        }
+        if (potvrdenie) {
+            AlertDialog(
+                onDismissRequest = { potvrdenie = false },
+                title = { Text("Zahodiť tréning z $cas?") },
+                text = { Text("Zmažú sa aj série, ktoré si v ňom odcvičil. Späť sa to vrátiť nedá.") },
+                confirmButton = { TextButton(onClick = { potvrdenie = false; raz(naZahod) }) { Text("Zahodiť") } },
+                dismissButton = { TextButton(onClick = { potvrdenie = false }) { Text("Nechať") } },
+            )
         }
     }
 }
