@@ -63,6 +63,20 @@ fun Postavicka(
     PostavickaVzoru(vzor, modifier, farba, farbaAkcent, tempo = trvanieMs / 1400f)
 }
 
+/** Tá istá postavička bez pohybu (stred opakovania) - do zoznamov, kde by ich bežalo naraz veľa. */
+@Composable
+fun PostavickaNehybna(
+    rebrikId: String,
+    modifier: Modifier = Modifier,
+    farba: Color,
+    farbaAkcent: Color,
+    pohyb: String? = null,
+) {
+    val context = LocalContext.current
+    val vzor = remember(pohyb, rebrikId) { Pohyby.vzor(context, pohyb, rebrikId) } ?: return
+    Canvas(modifier) { nakresliVzor(vzor, vzor.cyklus * 0.4, farba, farbaAkcent) }
+}
+
 /** Postavička pre už načítaný vzor (galéria pohybov). */
 @Composable
 fun PostavickaVzoru(

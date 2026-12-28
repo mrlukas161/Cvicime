@@ -41,6 +41,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -81,6 +83,8 @@ import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.HourglassBottom
@@ -150,14 +154,19 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import sk.havrila.cvicime.data.Rekord
+import sk.havrila.cvicime.CvicimeApp
 import sk.havrila.cvicime.data.Repozitar
+import sk.havrila.cvicime.data.SuboryZaloh
+import sk.havrila.cvicime.widget.TyzdenWidget
 import sk.havrila.cvicime.data.denik.UcastEntity
 import sk.havrila.cvicime.data.katalog.CvikEntity
 import sk.havrila.cvicime.data.model.Blok
 import sk.havrila.cvicime.data.model.Meranie
+import sk.havrila.cvicime.data.model.Partia
 import sk.havrila.cvicime.data.model.Rir
 import sk.havrila.cvicime.deti.Zviera
 import sk.havrila.cvicime.deti.Zvierata
+import sk.havrila.cvicime.domain.Nahrada
 import sk.havrila.cvicime.domain.PlanBloku
 import sk.havrila.cvicime.domain.PlanPolozka
 import sk.havrila.cvicime.domain.PlanTreningu
@@ -166,6 +175,8 @@ import sk.havrila.cvicime.domain.Rozvrh
 import sk.havrila.cvicime.domain.StylTreningu
 import sk.havrila.cvicime.domain.VlastnaPolozka
 import sk.havrila.cvicime.domain.Zataz
+import sk.havrila.cvicime.domain.Zatazenie
+import sk.havrila.cvicime.ui.komponenty.MapaTela
 import sk.havrila.cvicime.ui.komponenty.formatujKilogramy
 import sk.havrila.cvicime.trening.Povel
 import sk.havrila.cvicime.trening.Povely
@@ -328,6 +339,26 @@ fun DetskyStav.sekundCviku(): Int = when {
     else -> 30
 }
 
+/** Ponuka „Iný cvik": čo sa vymieňa a za čo sa dá; [moznosti] null = ešte sa hľadá. */
+data class PonukaVymeny(
+    val blok: Blok,
+    val miesto: Int,
+    val stary: PlanPolozka,
+    val moznosti: List<Nahrada>? = null,
+)
+
+/**
+ * Cviky, z ktorých sa po výmene nedá súdiť o stupni: vymenený (odišlo sa od neho pre bolesť alebo náradie)
+ * a nový, na ktorý ostala jediná séria. Odcvičené kroky si držia svoj cvik, preto to vidno z rozvrhu.
+ */
+internal fun nedocvicene(kroky: List<KrokTreningu>, hlavnyId: Long): Set<Pair<Long, String>> =
+    kroky.groupBy { it.blok to it.miesto }.values.flatMap { serie ->
+        val podlaCviku = serie.groupBy { it.polozka.cvik.id }
+        if (podlaCviku.size < 2) return@flatMap emptyList()
+        val posledny = serie.last().polozka.cvik.id
+        podlaCviku.filter { (id, s) -> id != posledny || s.size < 2 }.keys.map { hlavnyId to it }
+    }.toSet()
+
 /** Kto sa dá pridať do bežiaceho tréningu (id 0 + dieta=false = „Ja", keď vedie dospelý). */
 data class Pridatelny(val id: Long, val meno: String, val farba: Int, val dieta: Boolean)
 
@@ -349,6 +380,8 @@ data class PrehravacSuhrn(
     val naCas: List<RebrikNaCas> = emptyList(),
     /** sekundy sérií na čas - pri nich sa opakovania nepočítajú */
     val sekundyNaCas: Int = 0,
+    /** partie zaťažené dnes (z odcvičených sérií) - pre mapu svalov */
+    val zatazenie: Map<Partia, Double> = emptyMap(),
 )
 
 /** Rebrík z tréningu na čas: [posunute] = používateľ povedal „bolo ľahké" a stupeň je o jeden vyšší. */
@@ -713,6 +746,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
             bloky = r.bloky
             poradieSerie = r.poradieSerie
             popisane += r.popisane
+            povodne += r.povodne
             _partner.value = r.partner
             _partnerZapis.value = r.partnerZapis
             _kroky.value = r.kroky
@@ -775,6 +809,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
             detiSpravili = d?.spravene.orEmpty(),
             zvieraDnes = d?.zvieraDnes ?: false,
             popisane = popisane.toSet(),
+            povodne = povodne.toMap(),
         )
     }
 
@@ -899,11 +934,32 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 }
         }
         viewModelScope.launch(Dispatchers.Main) {
+            // Oznámenie ukazuje, čo práve beží aj s odpočtom - pauzu vidno aj na zamknutej obrazovke.
+            merge(_stav, _index, _kroky, _koniecOdpoctu, _pozastavene).conflate().collect {
+                if (sluzbaBezi) oznamenie()?.let { TreningService.aktualizuj(app, it) }
+            }
+        }
+        viewModelScope.launch(Dispatchers.Main) {
             // Zvoní telefón: tréning počká, inak by série dobehli bez teba a zapísali sa ako hotové.
             while (true) {
                 delay(1000)
                 if (!_pozastavene.value && hlas.prebiehaHovor) pozastav()
             }
+        }
+    }
+
+    private fun oznamenie(): TreningService.Obsah? {
+        val k = _kroky.value.getOrNull(_index.value) ?: return null
+        val seria = if (k.zoSerii > 1) " · ${if (k.blok == Blok.KRUH) "kolo" else "séria"} ${k.cisloSerie} z ${k.zoSerii}" else ""
+        val koniec = _koniecOdpoctu.value.takeIf { it > SystemClock.elapsedRealtime() }
+        return when {
+            _pozastavene.value -> TreningService.Obsah("Pozastavené", k.polozka.cvik.nazov + seria)
+            _stav.value == StavPrehravaca.PAUZA -> TreningService.Obsah("Pauza", "Ďalej: ${k.polozka.cvik.nazov}$seria", koniec)
+            _stav.value == StavPrehravaca.CVICENIE -> TreningService.Obsah(k.polozka.cvik.nazov, napisDavku(k.polozka) + seria, koniec)
+            _stav.value == StavPrehravaca.OTAZKA -> TreningService.Obsah(k.polozka.cvik.nazov, "Koľko si mal ešte v sebe?")
+            _stav.value == StavPrehravaca.PRIDAT || _stav.value == StavPrehravaca.DOPLNENIE ->
+                TreningService.Obsah("Plán je hotový", "Otvor appku a ukonči tréning.")
+            else -> null
         }
     }
 
@@ -987,6 +1043,8 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                     hlas.povedz(if (meniStranu) "Vymeň stranu." else "Polovica.", hlasZapnuty)
                 } else {
                     // Predstavenie ďalšieho cviku v polovici pauzy: názov + krátky popis (ak je zapnutý).
+                    // Číta sa až teraz - v pauze sa cvik mohol vymeniť.
+                    val k = _kroky.value.getOrNull(beh.index) ?: k
                     val druhy = _partner.value?.let { p ->
                         k.partner?.polozka?.cvik?.takeIf { it.id != k.polozka.cvik.id }
                             ?.let { " ${p.meno}: ${it.nazov}. ${popisCviku(this, it)}" }
@@ -1211,6 +1269,89 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         _stav.value = StavPrehravaca.PRIDAT
     }
 
+    // ------------------------------------------------------------ „Iný cvik"
+
+    private val _vymena = MutableStateFlow<PonukaVymeny?>(null)
+    val vymena = _vymena.asStateFlow()
+
+    /** Čo bolo na mieste pôvodne - k vymenenému cviku sa dá vrátiť. */
+    private val povodne = mutableMapOf<Pair<Blok, Int>, PlanPolozka>()
+
+    /** Prvý krok, ktorý ešte nie je odcvičený (po sérii sa čaká len na odpoveď). */
+    fun prvyNeodcviceny(): Int = when (_stav.value) {
+        StavPrehravaca.OTAZKA, StavPrehravaca.DOPLNENIE, StavPrehravaca.PRIDAT, StavPrehravaca.HOTOVO -> _index.value + 1
+        else -> _index.value
+    }
+
+    private fun patri(k: KrokTreningu, blok: Blok, miesto: Int, cvikId: String) =
+        k.blok == blok && k.miesto == miesto && k.polozka.cvik.id == cvikId
+
+    /** Dá sa tento cvik ešte vymeniť? (aspoň jedna jeho séria je pred nami) */
+    fun daSaVymenit(k: KrokTreningu): Boolean =
+        _kroky.value.drop(prvyNeodcviceny()).any { patri(it, k.blok, k.miesto, k.polozka.cvik.id) }
+
+    fun ponukniVymenu(k: KrokTreningu) {
+        if (!daSaVymenit(k)) return
+        val ponuka = PonukaVymeny(k.blok, k.miesto, k.polozka)
+        _vymena.value = ponuka
+        viewModelScope.launch {
+            val pouzite = _kroky.value.map { it.polozka.cvik.id }.toSet()
+            // Pôvodný cvik mohol mať pár sérií odcvičených - vrátiť sa k nemu dá, kým nie je na rade inde.
+            val predNami = _kroky.value.drop(prvyNeodcviceny()).map { it.polozka.cvik.id }.toSet()
+            val povodny = povodne[k.blok to k.miesto]?.takeIf { it.cvik.id !in predNami }
+            val nahrady = runCatching { repo.nahrady(hlavnyId, k.blok, k.polozka, pouzite) }.getOrDefault(emptyList())
+                .filter { it.polozka.cvik.id != povodny?.cvik?.id }
+            // Medzitým sa ponuka mohla zavrieť alebo otvoriť pre iný cvik.
+            if (_vymena.value === ponuka) {
+                _vymena.value = ponuka.copy(moznosti = listOfNotNull(povodny?.let { Nahrada(it, Nahrada.Druh.POVODNY) }) + nahrady)
+            }
+        }
+    }
+
+    fun zrusVymenu() {
+        _vymena.value = null
+    }
+
+    /**
+     * Vymení cvik vo všetkých sériách, ktoré ešte len prídu; odcvičené ostávajú v denníku pod pôvodným.
+     * Rozbehnutá séria sa začne odznova po krátkom „priprav sa" - na nový cvik sa treba postaviť.
+     * Druhý dospelý ostáva pri svojom.
+     */
+    fun vymen(n: Nahrada) {
+        val v = _vymena.value ?: return
+        _vymena.value = null
+        val od = prvyNeodcviceny()
+        val stary = v.stary.cvik.id
+        fun tyka(j: Int, k: KrokTreningu) = j >= od && patri(k, v.blok, v.miesto, stary)
+        if (_kroky.value.withIndex().none { (j, k) -> tyka(j, k) }) return
+        val prave = _kroky.value.getOrNull(_index.value)?.let { tyka(_index.value, it) } == true
+        povodne.getOrPut(v.blok to v.miesto) { v.stary }
+        // V kruhu majú všetky cviky s jednoručkami rovnakú váhu - nie je čas ju prekladať.
+        val vahaKruhu = if (v.blok == Blok.KRUH) {
+            _kroky.value.filter { it.blok == Blok.KRUH && it.polozka.cvik.id != stary }.mapNotNull { it.polozka.zatazKg }.minOrNull()
+        } else {
+            null
+        }
+        val nova = n.polozka.copy(zatazKg = n.polozka.zatazKg?.let { vahaKruhu ?: it })
+        fun namiesto(p: PlanPolozka) =
+            nova.copy(serie = p.serie, pauzaS = p.pauzaS, par = p.par, prechodS = p.prechodS)
+        _kroky.value = _kroky.value.mapIndexed { j, k -> if (tyka(j, k)) k.copy(polozka = namiesto(k.polozka)) else k }
+        // Aj v pláne - podľa neho sa zladí dospelý, ktorý sa pridá neskôr.
+        bloky = bloky.map { b ->
+            if (b.blok != v.blok || b.polozky.getOrNull(v.miesto)?.cvik?.id != stary) b
+            else b.copy(polozky = b.polozky.mapIndexed { i, p -> if (i == v.miesto) namiesto(p) else p })
+        }
+        if (_pozastavene.value) pokracuj()
+        when {
+            !prave -> hlas.povedz("Vymenené: ${nova.cvik.nazov}.", hlasZapnuty)
+            _stav.value == StavPrehravaca.CVICENIE -> {
+                _partnerKoniec.value = 0L
+                zacniPauzu(_index.value, Pravidla.PRIPRAV_SA_S)
+            }
+            else -> hlas.povedz("Ďalej ${nova.cvik.nazov}.", hlasZapnuty)
+        }
+    }
+
     // ------------------------------------------------------------ „Pridať ešte" a pridanie cvičiaceho
 
     /**
@@ -1221,7 +1362,8 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
         if (_stav.value != StavPrehravaca.PRIDAT || pridavam) return
         pridavam = true
         viewModelScope.launch {
-            val pouzite = _kroky.value.flatMap { listOf(it.polozka.rebrikId, it.polozka.cvik.id) }.toSet()
+            // Aj cviky, ktoré si dnes vymenil - bolesť ani chýbajúce náradie sa ku koncu tréningu nezmenili.
+            val pouzite = (_kroky.value.map { it.polozka } + povodne.values).flatMap { listOf(it.rebrikId, it.cvik.id) }.toSet()
             val doplnok = repo.doplnok(hlavnyId, blok, pouzite)
             val p = _partner.value
             val jeho = if (doplnok != null && p != null) repo.doplnokPartnera(p.ucastnikId, doplnok) else emptyList()
@@ -1236,7 +1378,11 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             }
-            bloky = bloky + doplnok
+            // Doplnok sa pripojí k bloku, ktorý v tréningu už je: miesto v bloku tak ostane jednoznačné
+            // (výmena cviku aj neskôr pridaný dospelý sa ním riadia).
+            val posun = bloky.firstOrNull { it.blok == blok }?.polozky?.size ?: 0
+            bloky = if (posun == 0) bloky + doplnok
+            else bloky.map { if (it.blok == blok) it.copy(polozky = it.polozky + doplnok.polozky) else it }
             val nove = Rozvrh.kroky(doplnok).map { k ->
                 val miesto = doplnok.polozky.indexOfFirst { it === k.polozka }
                 KrokTreningu(
@@ -1246,7 +1392,7 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                     zoSerii = k.zoSerii,
                     partner = jeho.getOrNull(miesto)?.let { PartnerKrok(it, minOf(k.cisloSerie, it.serie), it.serie) },
                     pauzaPoS = k.pauzaPoS,
-                    miesto = miesto,
+                    miesto = posun + miesto,
                 )
             }
             val prvy = _kroky.value.size
@@ -1262,8 +1408,9 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
     fun ulozAkoVlastny(nazov: String) {
         val kroky = _kroky.value.filter { it.blok != Blok.ROZOHRIATIE && it.blok != Blok.MOBILITA }
         if (kroky.isEmpty() || nazov.isBlank()) return
-        val polozky = kroky.groupBy { it.polozka.cvik.id }.values.map { serie ->
-            val p = serie.first().polozka
+        // Podľa miesta v pláne: pri výmene uprostred sa uloží nový cvik s celým počtom sérií, nie oba.
+        val polozky = kroky.groupBy { it.blok to it.miesto }.values.map { serie ->
+            val p = serie.last().polozka
             VlastnaPolozka(cvikId = p.cvik.id, serie = serie.size, ciel = p.ciel, naCasS = p.naCasS, pauzaS = p.pauzaS)
         }
         val ulozenyStyl = if (kroky.any { it.blok == Blok.KRUH }) StylTreningu.KRUH else styl
@@ -1468,7 +1615,9 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
             val urovnePred = repo.urovne(hlavny)
             val urovnePredPartnera = druhy?.let { repo.urovne(it.ucastnikId) }.orEmpty()
             // Postupy sa vyhodnotia JEDINÝ raz, v ukonciTrening (druhé volanie posúvalo o ďalší stupeň).
-            val vsetkyPostupy = repo.ukonciTrening(id, pocitPo = null, zachovajPrazdny = d != null && d.labky > 0)
+            val vsetkyPostupy = repo.ukonciTrening(
+                id, pocitPo = null, zachovajPrazdny = d != null && d.labky > 0, nehodnotit = nedocvicene(_kroky.value, hlavny),
+            )
             if (d != null) {
                 d.deti.forEach { dieta ->
                     repo.denik.ulozUcast(UcastEntity(treningId = id, dietaId = dieta, splneneKroky = d.labky))
@@ -1545,6 +1694,9 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                     .filter { Meranie.z(it.meranie) == Meranie.VYDRZ }
                     .sumOf { it.skutocnaHodnota ?: 0 },
                 sekundyNaCas = odcvicene.filter { Meranie.z(it.meranie) == Meranie.CAS }.sumOf { it.skutocnaHodnota ?: 0 },
+                zatazenie = Zatazenie.zoSerii(
+                    odcvicene.filter { it.blok != Blok.ROZOHRIATIE.kluc && it.blok != Blok.MOBILITA.kluc }.map { it.partie to 1 }
+                ),
                 rekordy = rekordy,
                 postupy = postupy,
                 nabuduce = nabuduce,
@@ -1552,6 +1704,10 @@ class PrehravacModel(private val app: Application) : AndroidViewModel(app) {
                 partner = suhrnPartnera?.takeIf { it.serie > 0 || it.postupy.isNotEmpty() },
             )
             RozrobenyUlozisko.zmaz(repo)
+            (app as? CvicimeApp)?.naPozadi {
+                TyzdenWidget.obnov(app)
+                SuboryZaloh.autoAkTreba(app, repo)
+            }
         }
         treningId = -1
     }
@@ -1783,7 +1939,7 @@ private fun povedzKg(kg: Double): String {
 }
 
 /** Dávka na displeji: „40 s", „8× na každú stranu". */
-private fun napisDavku(p: PlanPolozka): String = when {
+internal fun napisDavku(p: PlanPolozka): String = when {
     p.meniStranu() -> "${p.sekundOdpoctu()} s, v polovici vymeň stranu"
     p.jeNaCas() -> "${p.sekundOdpoctu()} s"
     p.cvik.jednostranny -> "${formatujHodnotu(p.ciel, p.cvik.meranie)} na každú stranu"
@@ -1835,6 +1991,7 @@ fun PrehravacObrazovka(
 ) {
     val kontext = LocalContext.current
     val pohlad = LocalView.current
+    val haptika = rememberHaptika()
     val stav by model.stav.collectAsStateWithLifecycle()
     val kroky by model.kroky.collectAsStateWithLifecycle()
     val index by model.index.collectAsStateWithLifecycle()
@@ -1955,6 +2112,37 @@ fun PrehravacObrazovka(
         if (veta != null) hlas.povedzPotom(veta, model.hlasZapnuty)
     }
 
+    // Prehľad tréningu a výmena cviku. Kým je otvorený, tréning stojí - ako pri ostatných otázkach.
+    val vymena by model.vymena.collectAsStateWithLifecycle()
+    var prehlad by rememberSaveable { mutableStateOf(false) }
+    var lenVymena by rememberSaveable { mutableStateOf(false) }
+    var stalUzPredPrehladom by rememberSaveable { mutableStateOf(false) }
+    // Po zabití appky ponuka v pamäti nie je - otvorený panel by ostal prázdny.
+    val novyModel = remember { !model.bezi }
+    LaunchedEffect(Unit) { if (novyModel) prehlad = false }
+    val otvorPrehlad: () -> Unit = {
+        // Po dokončenom pláne už niet čo meniť a tréning na čas sa má dať uzavrieť sám.
+        if (model.stav.value != StavPrehravaca.PRIDAT && model.stav.value != StavPrehravaca.DOPLNENIE) {
+            stalUzPredPrehladom = model.pozastavene.value
+            model.pozastav()
+            model.zrusVymenu()
+            lenVymena = false
+            prehlad = true
+        }
+    }
+    val inyCvik: (KrokTreningu) -> Unit = { k ->
+        if (model.daSaVymenit(k)) {
+            otvorPrehlad()
+            lenVymena = true
+            model.ponukniVymenu(k)
+        }
+    }
+    val zavriPrehlad: () -> Unit = {
+        prehlad = false
+        model.zrusVymenu()
+        if (!stalUzPredPrehladom) model.pokracuj()
+    }
+
     // Systémové „späť" počas tréningu neodíde potichu - spýta sa ako tlačidlo Ukončiť.
     BackHandler(enabled = vTreningu && !potvrdenieKonca) { pytajSaNaKoniec() }
 
@@ -2021,12 +2209,19 @@ fun PrehravacObrazovka(
                     stavUcha = stavUcha,
                     naPridanie = naPridanie,
                     naPridaj = model::pridaj,
+                    naPrehlad = otvorPrehlad,
                     ovladanie = if (naLezato && (stav == StavPrehravaca.CVICENIE || stav == StavPrehravaca.PAUZA)) {
                         { SpodneOvladanie(model::preskoc, pytajSaNaSkratenie, pytajSaNaKoniec, vHlavicke = true) }
                     } else {
                         null
                     },
                 )
+            }
+
+            // Pás cvikov len tam, kde je naň miesto - druhý dospelý a deti majú prednosť.
+            if (vTreningu && !kompaktne && partner == null && detsky == null) {
+                PasCvikov(cvikyTreningu(kroky, index, model.prvyNeodcviceny()), naPrehlad = otvorPrehlad)
+                Spacer(Modifier.height(12.dp))
             }
 
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -2069,11 +2264,12 @@ fun PrehravacObrazovka(
                             val kr = o.krok
                             if (kr != null) {
                                 if (kr.jeNaCas()) {
-                                    CvicenieVydrz(kr, o)
+                                    CvicenieVydrz(kr, o, naInyCvik = { inyCvik(kr) })
                                 } else {
                                     CvicenieOpakovania(
                                         krok = kr,
                                         o = o,
+                                        naInyCvik = { inyCvik(kr) },
                                         naHotovo = {
                                             model.akAktualny(k) {
                                                 hlas.zavibruj(true)
@@ -2099,6 +2295,7 @@ fun PrehravacObrazovka(
                             model = model,
                             naUpravu = { delta -> model.akAktualny(k) { model.upravPauzu(delta) } },
                             naPreskocenie = { model.akAktualny(k) { model.pauzaSkoncila() } },
+                            naInyCvik = inyCvik,
                         )
 
                         StavPrehravaca.PRIDAT -> PridatEste(
@@ -2176,6 +2373,22 @@ fun PrehravacObrazovka(
     }
     }
 
+    if (prehlad && vTreningu) {
+        PrehladTreningu(
+            cviky = cvikyTreningu(kroky, index, model.prvyNeodcviceny()),
+            vymena = vymena,
+            lenVymena = lenVymena,
+            naVymenu = model::ponukniVymenu,
+            naVyber = { n ->
+                haptika.potvrdenie()
+                prehlad = false
+                model.vymen(n)
+            },
+            naSpat = model::zrusVymenu,
+            naZavri = zavriPrehlad,
+        )
+    }
+
     if (potvrdenieSkratenia) {
         AlertDialog(
             onDismissRequest = zavriSkratenie,
@@ -2240,6 +2453,7 @@ private fun Hlavicka(
     stavUcha: String? = null,
     naPridanie: List<Pridatelny> = emptyList(),
     naPridaj: (Pridatelny) -> Unit = {},
+    naPrehlad: () -> Unit = {},
     /** na ležato idú Vynechať / Nevládzem / Ukončiť do hlavičky - dole by zjedli výšku */
     ovladanie: (@Composable () -> Unit)? = null,
 ) {
@@ -2256,6 +2470,18 @@ private fun Hlavicka(
         PruhTreningu(kroky, index, obraz)
         Spacer(Modifier.height(if (naLezato) 4.dp else 10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Ťuknutie na krok otvorí prehľad celého tréningu.
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClickLabel = "Prehľad tréningu") {
+                        haptika.klik()
+                        naPrehlad()
+                    }
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             // Farebná bodka bloku - tréning sa dá čítať podľa farby aj z diaľky.
             Box(
                 Modifier
@@ -2265,13 +2491,20 @@ private fun Hlavicka(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Krok ${index + 1} / ${kroky.size}" + (krok?.let { " · ${it.blok.nazov}" } ?: ""),
+                "${index + 1} / ${kroky.size}" + (krok?.let { " · ${it.blok.nazov}" } ?: ""),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             )
+            Icon(
+                Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            }
             ovladanie?.invoke()
             if (stavUcha != null && !pocuva) {
                 // Čo sa s hlasovým povelom stalo (nezachytil, chýba internet…) - zmizne samo.
@@ -2501,18 +2734,44 @@ private fun KruhPostavicky(rebrikId: String, farba: Color, velkost: Dp, pohyb: S
     }
 }
 
+/** „Iný cvik" - keď niečo bolí alebo chýba náradie. */
+@Composable
+private fun InyCvikTlacidlo(onClick: () -> Unit) {
+    val haptika = rememberHaptika()
+    TextButton(
+        onClick = {
+            haptika.klik()
+            onClick()
+        },
+        modifier = Modifier.heightIn(min = 40.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
+        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Iný cvik", maxLines = 1, softWrap = false)
+    }
+}
+
 /** Kapsula série + názov cviku (vkladá sa do Column). */
 @Composable
-private fun HlavaCviku(krok: KrokTreningu, farba: Color) {
+private fun HlavaCviku(krok: KrokTreningu, farba: Color, naInyCvik: () -> Unit) {
     val slovo = if (krok.blok == Blok.KRUH) "Kolo" else "Séria"
     val kompaktne = LocalKompaktne.current
-    Kapsula(text = "$slovo ${krok.cisloSerie} / ${krok.zoSerii}", farba = farba)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Kapsula(text = "$slovo ${krok.cisloSerie} / ${krok.zoSerii}", farba = farba)
+        InyCvikTlacidlo(naInyCvik)
+    }
     Spacer(Modifier.height(if (kompaktne) 4.dp else 10.dp))
     Text(
         krok.polozka.cvik.nazov,
-        style = if (kompaktne) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+        // Dlhý názov menším písmom - inak vytlačí pokyny z obrazovky.
+        style = when {
+            kompaktne -> MaterialTheme.typography.titleLarge
+            krok.polozka.cvik.nazov.length > 28 -> MaterialTheme.typography.titleLarge.copy(fontSize = 23.sp, lineHeight = 29.sp)
+            else -> MaterialTheme.typography.headlineMedium
+        },
         textAlign = TextAlign.Center,
-        maxLines = 2,
+        maxLines = if (kompaktne) 2 else 3,
         overflow = TextOverflow.Ellipsis,
     )
     krok.polozka.zatazKg?.let {
@@ -2622,18 +2881,39 @@ private fun Rozlozenie(
     }
 }
 
+/** Ukážka pohybu cez veľkú časť obrazovky - len keď cvičíš sám a displej je dosť vysoký. */
+@Composable
+private fun velkaUkazka(krok: KrokTreningu, o: PrehravacObraz): Boolean =
+    !LocalNaLezato.current && !LocalKompaktne.current && krok.partner == null && o.detsky == null
+
+private fun jednotkaCiela(krok: KrokTreningu): String = krok.polozka.ciel.let { ciel ->
+    if (Meranie.z(krok.polozka.cvik.meranie) == Meranie.VZDIALENOST) {
+        sklonuj(ciel, "meter", "metre", "metrov")
+    } else {
+        sklonuj(ciel, "opakovanie", "opakovania", "opakovaní")
+    }
+}
+
 /**
  * Opakovania: postavička a cieľ vedľa seba (nie pod sebou), aby sa na jednu obrazovku zmestil
  * aj druhý dospelý a detský pruh. Pod tým jedna veľká akcia „Hotovo".
  */
 @Composable
-private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naHotovo: () -> Unit) {
+private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naInyCvik: () -> Unit, naHotovo: () -> Unit) {
+    val velka = velkaUkazka(krok, o)
     val farba = FarbyBlokov.pre(krok.blok)
     val ciel = krok.polozka.ciel
     val naLezato = LocalNaLezato.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Podľa výšky displeja - pod ukážkou musia ostať celé pokyny.
+    val ukazka = (maxHeight * 0.28f).coerceIn(120.dp, 200.dp)
     Rozlozenie(
         lavy = {
-            if (!naLezato) HlavaCviku(krok, farba)
+            if (velka) {
+                KruhPostavicky(krok.polozka.rebrikId, farba, ukazka, pohyb = krok.polozka.cvik.pohyb)
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!naLezato) HlavaCviku(krok, farba, naInyCvik)
             Spacer(Modifier.height(8.dp))
             val cislo: @Composable () -> Unit = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2645,11 +2925,7 @@ private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naHotovo: 
                         softWrap = false,
                     )
                     Text(
-                        if (Meranie.z(krok.polozka.cvik.meranie) == Meranie.VZDIALENOST) {
-                            sklonuj(ciel, "meter", "metre", "metrov")
-                        } else {
-                            sklonuj(ciel, "opakovanie", "opakovania", "opakovaní")
-                        },
+                        jednotkaCiela(krok),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2668,6 +2944,17 @@ private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naHotovo: 
                 // Úzky stĺpec: postavička a číslo pod sebou, inak by sa číslo lámalo po cifrách.
                 KruhPostavicky(krok.polozka.rebrikId, farba, 120.dp, pohyb = krok.polozka.cvik.pohyb)
                 cislo()
+            } else if (velka) {
+                // Číslo a jednotka v jednom riadku - ušetrená výška patrí pokynom.
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("$ciel", style = StylVelkeCislo.copy(fontSize = 72.sp, lineHeight = 74.sp), maxLines = 1, softWrap = false)
+                    Text(
+                        jednotkaCiela(krok) + if (krok.polozka.cvik.jednostranny) "\nna každú stranu" else "",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     KruhPostavicky(krok.polozka.rebrikId, farba, 120.dp, pohyb = krok.polozka.cvik.pohyb)
@@ -2678,7 +2965,7 @@ private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naHotovo: 
             PasmoANaposledy(krok)
         },
         pravy = {
-            if (naLezato) HlavaCviku(krok, farba)
+            if (naLezato) HlavaCviku(krok, farba, naInyCvik)
             // Druhý dospelý hneď pod tvojím cvikom - pokyny sú až potom (a povie ich aj hlas).
             KartaPartnera(krok, o)
             Spacer(Modifier.height(8.dp))
@@ -2686,6 +2973,7 @@ private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naHotovo: 
         },
         spodok = { VelkeTlacidlo(text = "Hotovo", onClick = naHotovo, ikona = Icons.Rounded.Check) },
     )
+    }
 }
 
 /**
@@ -2693,7 +2981,8 @@ private fun CvicenieOpakovania(krok: KrokTreningu, o: PrehravacObraz, naHotovo: 
  * Kruh je zámerne menší - dôležité je vidieť naraz cvik, čas, druhého dospelého aj deti.
  */
 @Composable
-private fun CvicenieVydrz(krok: KrokTreningu, o: PrehravacObraz) {
+private fun CvicenieVydrz(krok: KrokTreningu, o: PrehravacObraz, naInyCvik: () -> Unit) {
+    val velka = velkaUkazka(krok, o)
     val farba = FarbyBlokov.pre(krok.blok)
     val zostatok = rememberZostatokMs(o.koniec, o.pozastavene, o.zostatokPozastaveny)
     val celkom = (if (o.celkom > 0L) o.celkom else krok.sekundOdpoctu() * 1000L).coerceAtLeast(1L)
@@ -2706,11 +2995,17 @@ private fun CvicenieVydrz(krok: KrokTreningu, o: PrehravacObraz) {
         }
         Rozlozenie(
             lavy = {
-                if (!naLezato) HlavaCviku(krok, farba)
+                if (velka) {
+                    KruhPostavicky(krok.polozka.rebrikId, farba, 170.dp, pohyb = krok.polozka.cvik.pohyb)
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (!naLezato) HlavaCviku(krok, farba, naInyCvik)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    KruhPostavicky(krok.polozka.rebrikId, farba, kruh * 0.8f, pohyb = krok.polozka.cvik.pohyb)
-                    Spacer(Modifier.width(12.dp))
+                    if (!velka) {
+                        KruhPostavicky(krok.polozka.rebrikId, farba, kruh * 0.8f, pohyb = krok.polozka.cvik.pohyb)
+                        Spacer(Modifier.width(12.dp))
+                    }
                     KruhPostupu(
                         postup = 1f - zostatok.toFloat() / celkom.toFloat(),
                         modifier = Modifier.size(kruh),
@@ -2722,7 +3017,7 @@ private fun CvicenieVydrz(krok: KrokTreningu, o: PrehravacObraz) {
                 }
             },
             pravy = {
-                if (naLezato) HlavaCviku(krok, farba)
+                if (naLezato) HlavaCviku(krok, farba, naInyCvik)
                 PasmoANaposledy(krok)
                 KartaPartnera(krok, o)
                 if (krok.polozka.meniStranu()) {
@@ -2939,6 +3234,7 @@ private fun Pauza(
     model: PrehravacModel,
     naUpravu: (Int) -> Unit,
     naPreskocenie: () -> Unit,
+    naInyCvik: (KrokTreningu) -> Unit,
 ) {
     val dalsi = o.krok
     val farba = dalsi?.let { FarbyBlokov.pre(it.blok) } ?: MaterialTheme.colorScheme.secondary
@@ -3011,7 +3307,7 @@ private fun Pauza(
                 DoplnenieSerie(o, model)
                 if (dalsi != null) {
                     Spacer(Modifier.height(14.dp))
-                    PredstavenieCviku(dalsi, o.partner, model::upravZataz)
+                    PredstavenieCviku(dalsi, o.partner, model::upravZataz, naInyCvik = { naInyCvik(dalsi) })
                 }
             },
         )
@@ -3023,7 +3319,7 @@ private fun Pauza(
  * Pole `chyby` z katalógu sa inak v prehrávači nikde neukazuje.
  */
 @Composable
-private fun PredstavenieCviku(krok: KrokTreningu, partner: PartnerStopa?, naZataz: (Int) -> Unit) {
+private fun PredstavenieCviku(krok: KrokTreningu, partner: PartnerStopa?, naZataz: (Int) -> Unit, naInyCvik: () -> Unit) {
     val farba = FarbyBlokov.pre(krok.blok)
     val cvik = krok.polozka.cvik
     val pokyny = remember(cvik.cue) { cvik.cue.split("|").map { it.trim() }.filter { it.isNotBlank() }.take(3) }
@@ -3051,10 +3347,11 @@ private fun PredstavenieCviku(krok: KrokTreningu, partner: PartnerStopa?, naZata
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Box(Modifier.offset(x = (-12).dp)) { InyCvikTlacidlo(naInyCvik) }
             }
         }
         krok.polozka.zatazKg?.let { kg ->
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
             ZatazRiadok(kg, "Jednoručka", naZataz)
         }
         if (pokyny.isNotEmpty()) {
@@ -4028,7 +4325,7 @@ private fun ZnakHotovo() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SuhrnTreningu(s: PrehravacSuhrn, naLahke: (String) -> Unit) {
+internal fun SuhrnTreningu(s: PrehravacSuhrn, naLahke: (String) -> Unit) {
     val minuty = rememberPocitadlo((s.trvanieMs / 60_000L).toInt())
     val serie = rememberPocitadlo(s.serie)
     val opakovania = rememberPocitadlo(s.opakovania)
@@ -4068,6 +4365,7 @@ private fun SuhrnTreningu(s: PrehravacSuhrn, naLahke: (String) -> Unit) {
                 ikona = Icons.Rounded.HourglassBottom,
             )
         }
+        if (s.zatazenie.isNotEmpty()) KartaSvalov(s.zatazenie)
         if (s.rekordy.isNotEmpty()) {
             NadpisSekcie("Osobné rekordy")
             s.rekordy.forEach { KartaRekordu(it) }
@@ -4113,6 +4411,23 @@ private fun SuhrnTreningu(s: PrehravacSuhrn, naLahke: (String) -> Unit) {
             }
         }
         s.partner?.let { SuhrnDruheho(it) }
+    }
+}
+
+/** Čo si dnes precvičil: mapa svalov a tri najviac zaťažené partie. */
+@Composable
+private fun KartaSvalov(zatazenie: Map<Partia, Double>) {
+    TonovanaKarta(vnutorneOdsadenie = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MapaTela(Zatazenie.intenzity(zatazenie), Modifier.height(170.dp), popis = "Dnes precvičené")
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Dnes najviac", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Zatazenie.hlavne(zatazenie).forEach { p ->
+                    Text(p.nazov, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
     }
 }
 

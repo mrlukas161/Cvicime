@@ -8,4 +8,11 @@
         nebol zablesk inej farby. Svetly rezim Papier, tmavy rezim uhlie (values-night).
     -->
     <color name="pozadie_okna">#FFFAF7F2</color>
+    <!-- Widget: rovnake farby ako svetla tema appky. -->
+    <color name="widget_pozadie">#FFF6F1EA</color>
+    <color name="widget_text">#FF1C1917</color>
+    <color name="widget_text_tichy">#FF4E463E</color>
+    <color name="widget_akcent">#FFB2542A</color>
+    <color name="widget_na_akcente">#FFFFFFFF</color>
+    <color name="widget_den">#FFE5DDD3</color>
 </resources>

@@ -140,7 +140,9 @@ import sk.havrila.cvicime.domain.PlanTreningu
 import sk.havrila.cvicime.domain.Pravidla
 import sk.havrila.cvicime.ui.komponenty.AnimovaneCislo
 import sk.havrila.cvicime.ui.komponenty.Kapsula
+import sk.havrila.cvicime.domain.Zatazenie
 import sk.havrila.cvicime.ui.komponenty.KruhPostupu
+import sk.havrila.cvicime.ui.komponenty.MapaTela
 import sk.havrila.cvicime.ui.komponenty.NadpisSekcie
 import sk.havrila.cvicime.ui.komponenty.PasPlnenia
 import sk.havrila.cvicime.ui.komponenty.PrazdnyStav
@@ -815,7 +817,10 @@ private fun DnesnyTrening(
 private fun SuhrnPlanu(plan: PlanTreningu) {
     val polozky = plan.vsetkyPolozky
     val serie = polozky.sumOf { it.second.serie }
+    val zatazenie = remember(plan) { Zatazenie.zPlanu(plan) }
     Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 "≈",
@@ -838,7 +843,22 @@ private fun SuhrnPlanu(plan: PlanTreningu) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             MaleCislo(polozky.size, sklonuj(polozky.size, "cvik", "cviky", "cvikov"))
             MaleCislo(serie, sklonuj(serie, "séria", "série", "sérií"))
-            MaleCislo(plan.bloky.size, sklonuj(plan.bloky.size, "blok", "bloky", "blokov"))
+        }
+        val hlavne = Zatazenie.hlavne(zatazenie)
+        if (hlavne.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Najviac: " + hlavne.joinToString(", ") { it.nazov.lowercase() },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        }
+        // Čo dnešný tréning zaťaží - pri zmene dĺžky alebo štýlu sa mapa prefarbí.
+        if (zatazenie.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            MapaTela(Zatazenie.intenzity(zatazenie), Modifier.height(150.dp), popis = "Dnešný tréning zaťaží")
+        }
         }
         Spacer(Modifier.height(14.dp))
         FlowRow(

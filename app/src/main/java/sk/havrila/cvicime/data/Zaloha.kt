@@ -25,7 +25,7 @@ internal object Zaloha {
     private const val FORMAT = 1
 
     /** Dočasný stav prehrávača a kontroly aktualizácií - do zálohy nepatrí. */
-    private val DOCASNE = setOf("beziaci_trening_id", "posledna_seria_ms", "posledna_kontrola_aktualizacie")
+    private val DOCASNE = setOf("beziaci_trening_id", "posledna_seria_ms", "posledna_kontrola_aktualizacie", "auto_zaloha_den", "auto_zaloha_trening")
 
     fun vytvor(db: SupportSQLiteDatabase, prefs: SharedPreferences) = JSONObject().apply {
         put("format", FORMAT)

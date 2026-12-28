@@ -83,6 +83,11 @@ data class VlastnaPolozka(
  */
 data class PlanPartnera(val bloky: Map<Blok, List<PlanPolozka?>>)
 
+/** Cvik, ktorým sa dá počas tréningu nahradiť iný; dávka a pauzy sú už pripravené. */
+data class Nahrada(val polozka: PlanPolozka, val druh: Druh) {
+    enum class Druh { POVODNY, INY, LAHSI }
+}
+
 data class PlanTreningu(
     val bloky: List<PlanBloku>,
     val odhadMinut: Int,
@@ -406,6 +411,57 @@ object Generator {
             .filter { (r, _) -> r.id !in pouzite && Skupina.z(r.skupina) == skupina }
             .filter { (r, _) -> blok != Blok.KRUH || r.id !in MIMO_KRUHU }
             .maxByOrNull { (r, c) -> prekrytie(c, p.cvik) + (if (r.id in LEN_PRI_OBMEDZENI) 0.5 else 0.0) }
+    }
+
+    /**
+     * Čím sa dá cvik [p] nahradiť uprostred tréningu (bolí, chýba náradie, nesedí). Najprv INÉ cviky
+     * na tie isté svaly, zoradené podľa prekrytia partií, na konci ľahší stupeň toho istého rebríka -
+     * samé obmeny toho istého cviku nepomôžu tomu, koho bolí zápästie. Obmedzenia a náradie platia.
+     * [pouzite] = cviky, ktoré v tréningu už sú. Vlastný cvik nemá partie, preto nemá ani náhrady.
+     */
+    fun nahrady(v: VstupGeneratora, blok: Blok, p: PlanPolozka, pouzite: Set<String>, najviac: Int = 4): List<Nahrada> {
+        val rebrik = v.rebriky.firstOrNull { it.id == p.rebrikId } ?: return emptyList()
+        val skupina = Skupina.z(rebrik.skupina)
+        val zasobnik = skupina == Skupina.ROZOHRIATIE || skupina == Skupina.MOBILITA
+        val vUnave = blok == Blok.KRUH || blok == Blok.KONDICIA
+        val vhodne = when {
+            zasobnik -> zasobnikCvikov(v, skupina)
+            rebrik.jeZrucnost -> v.cieleZrucnosti.filter { it != rebrik.id }
+                .mapNotNull { id -> v.rebriky.firstOrNull { it.id == id } }
+                .mapNotNull { r -> aktualnyCvik(v, r)?.let { r to it } }
+            else -> dostupneCviky(v, null)
+                .filter { (r, _) -> r.id != rebrik.id }
+                .filter { (r, _) -> Skupina.z(r.skupina) != Skupina.ROZOHRIATIE && Skupina.z(r.skupina) != Skupina.MOBILITA }
+                .filter { (r, _) -> !vUnave || r.id !in MIMO_KRUHU }
+                // v kruhu a kondícii ide každý cvik o dva stupne ľahšie, náhrada tiež
+                .mapNotNull { (r, c) -> if (vUnave) lahsiCvik(v, r)?.let { r to it } else r to c }
+        }.filter { (_, c) -> c.id != p.cvik.id && c.id !in pouzite }
+            .sortedByDescending { (r, c) -> prekrytie(c, p.cvik) + if (Skupina.z(r.skupina) == skupina) 0.25 else 0.0 }
+        // Na tie isté svaly nič nie je (málo náradia, šetrené rameno): radšej iný sval než žiadna ponuka.
+        val ine = if (zasobnik || rebrik.jeZrucnost) vhodne
+        else vhodne.filter { (_, c) -> prekrytie(c, p.cvik) > 0.0 }.ifEmpty { vhodne.take(2) }
+        val lahsi = if (zasobnik) null else v.cvikyPodlaRebrika[rebrik.id].orEmpty()
+            .filter { !it.jeDetsky && jePovoleny(v, it) && it.uroven < p.cvik.uroven && it.id !in pouzite }
+            .maxByOrNull { it.uroven }
+        return ine.take(najviac - if (lahsi != null) 1 else 0).map { (r, c) -> Nahrada(namiesto(v, blok, r, c, p), Nahrada.Druh.INY) } +
+            listOfNotNull(lahsi?.let { Nahrada(namiesto(v, blok, rebrik, it, p), Nahrada.Druh.LAHSI) })
+    }
+
+    /** Náhrada ide v tom istom rytme: čo bolo na čas, ostane na čas, čo na počet, ostane na počet. */
+    private fun namiesto(v: VstupGeneratora, blok: Blok, r: RebrikEntity, c: CvikEntity, p: PlanPolozka): PlanPolozka {
+        val vydrz = Meranie.z(c.meranie) == Meranie.VYDRZ
+        val praca = p.naCasS ?: v.nastavenie.pracaS
+        val z = zarovnaj(v, blok, c, r.id, r.nazov, p)
+        return z.copy(
+            ciel = if (blok == Blok.KRUH && vydrz) praca else z.ciel,
+            naCasS = when {
+                blok == Blok.KRUH -> praca
+                vydrz -> null
+                p.naCasS != null || p.bezOtazky -> praca
+                else -> null
+            },
+            bezOtazky = p.bezOtazky,
+        )
     }
 
     /** Súčet spoločných váh partií - čím vyššie, tým lepšie náhrada zaťaží to isté. */

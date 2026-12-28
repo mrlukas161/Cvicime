@@ -188,6 +188,10 @@ class Repozitar(context: Context) {
         return Generator.zladPartnera(hlavny, vstupGeneratora(30, ucastnikId, popri = true)).bloky[doplnok.blok].orEmpty()
     }
 
+    /** Náhrady za cvik uprostred tréningu („Iný cvik"); prázdne = niet čo ponúknuť. */
+    suspend fun nahrady(ucastnikId: Long, blok: Blok, polozka: PlanPolozka, pouzite: Set<String>): List<sk.havrila.cvicime.domain.Nahrada> =
+        Generator.nahrady(vstupGeneratora(30, ucastnikId, popri = false), blok, polozka, pouzite)
+
     /** Vstup generátora pre cvičiaceho; [popri] = cvičí popri hlavnom (vlastná voľba „na čas"). */
     private suspend fun vstupGeneratora(dostupneMinuty: Int, ucastnikId: Long, popri: Boolean): VstupGeneratora {
         val profil = profil()
@@ -330,7 +334,10 @@ class Repozitar(context: Context) {
         if (r != null && r.labky > 0) r.deti.forEach {
             denik.ulozUcast(sk.havrila.cvicime.data.denik.UcastEntity(treningId = treningId, dietaId = it, splneneKroky = r.labky))
         }
-        return ukonciTrening(treningId, pocitPo = null, zachovajPrazdny = r != null && r.labky > 0)
+        return ukonciTrening(
+            treningId, pocitPo = null, zachovajPrazdny = r != null && r.labky > 0,
+            nehodnotit = r?.let { sk.havrila.cvicime.ui.obrazovky.nedocvicene(it.kroky, it.hlavnyId) }.orEmpty(),
+        )
             .also { RozrobenyUlozisko.zmaz(this@Repozitar) }
     }
 
@@ -423,7 +430,13 @@ class Repozitar(context: Context) {
      * Volajúci si výsledok berie odtiaľto - druhé volanie vyhodnotPostupy by posunulo
      * stupeň ešte raz (chyba z 0.4.0, opravená v 0.7: po tréningu skok o 2 stupne).
      */
-    suspend fun ukonciTrening(treningId: Long, pocitPo: Int?, zachovajPrazdny: Boolean = false): List<Postup> {
+    suspend fun ukonciTrening(
+        treningId: Long,
+        pocitPo: Int?,
+        zachovajPrazdny: Boolean = false,
+        /** (kto, cvik), ktoré sa uprostred vymenili - z pár sérií sa o stupni ani váhe nerozhoduje */
+        nehodnotit: Set<Pair<Long, String>> = emptySet(),
+    ): List<Postup> {
         val t = denik.trening(treningId) ?: return emptyList()
         if (t.dokonceny) return emptyList() // druhé uzavretie (napr. po otočení obrazovky) nič neposúva
         // Tréning ukončený skôr, než sa odcvičila prvá séria, nemá v histórii ani štatistikách čo robiť.
@@ -441,7 +454,7 @@ class Repozitar(context: Context) {
             t.copy(koniec = koniec, pocitPo = pocitPo, dokonceny = true)
         )
         prefs.beziaciTreningId = -1
-        return vyhodnotPostupyVsetkych(treningId)
+        return vyhodnotPostupyVsetkych(treningId, nehodnotit)
     }
 
     /**
@@ -452,13 +465,18 @@ class Repozitar(context: Context) {
         vyhodnotPostupyVsetkych(treningId).filter { it.ucastnikId == 0L }.map { it.rebrikId to it.uroven }
 
     /** Postupy všetkých dospelých, ktorí na tréningu cvičili - každý podľa vlastných sérií. */
-    suspend fun vyhodnotPostupyVsetkych(treningId: Long): List<Postup> {
+    suspend fun vyhodnotPostupyVsetkych(treningId: Long, nehodnotit: Set<Pair<Long, String>> = emptySet()): List<Postup> {
         val zmeny = mutableListOf<Postup>()
         val serie = denik.serieTreningu(treningId)
             .filter { (it.blok == "sila" || it.blok == "skill") && it.meranie != Meranie.CAS.kluc }
-        val sTouIstouVahou = posunVahy(treningId)
-        for ((kluc, serieRebrika) in serie.groupBy { it.ucastnikId to it.rebrikId }) {
+            .filter { (it.ucastnikId to it.cvikId) !in nehodnotit }
+        val sTouIstouVahou = posunVahy(treningId, nehodnotit)
+        for ((kluc, vsetkyStupne) in serie.groupBy { it.ucastnikId to it.rebrikId }) {
             val (ucastnikId, rebrikId) = kluc
+            // Len série na jeho aktuálnom stupni: výmena za ľahšiu verziu dá do jedného rebríka dva
+            // stupne a ľahšie série by sa merali cieľom ťažšieho cviku.
+            val stupen = urovenVRebriku(rebrikId, ucastnikId)
+            val serieRebrika = vsetkyStupne.filter { it.uroven == stupen }.ifEmpty { continue }
             val cvik = katalog.cvik(serieRebrika.first().cvikId) ?: continue
             // Pri jednoručkách najprv rastie (alebo klesá) váha, stupeň až keď sa s ňou nedá pohnúť.
             if (serieRebrika.any { it.zatazKg != null } && (ucastnikId to cvik.id) !in sTouIstouVahou) continue
@@ -487,10 +505,11 @@ class Repozitar(context: Context) {
      * Určí váhu jednoručiek na nabudúce a zapamätá ju. Vráti cviky (kto, cvik), pri ktorých sa
      * váha nemení - len tam má zmysel uvažovať o zmene stupňa.
      */
-    private suspend fun posunVahy(treningId: Long): Set<Pair<Long, String>> {
+    private suspend fun posunVahy(treningId: Long, nehodnotit: Set<Pair<Long, String>>): Set<Pair<Long, String>> {
         val j = prefs.jednorucky
         return denik.serieTreningu(treningId)
             .filter { (it.blok == "sila" || it.blok == "skill") && it.zatazKg != null && !it.preskocena }
+            .filter { (it.ucastnikId to it.cvikId) !in nehodnotit }
             .groupBy { it.ucastnikId to it.cvikId }
             .filter { (kluc, serie) ->
                 val (ucastnikId, cvikId) = kluc

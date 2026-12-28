@@ -1,5 +1,8 @@
 package sk.havrila.cvicime.ui.obrazovky
 
+import sk.havrila.cvicime.ui.komponenty.MapaTela
+import sk.havrila.cvicime.domain.Zatazenie
+import androidx.compose.material3.FilterChip
 import sk.havrila.cvicime.domain.Zataz
 import android.app.Application
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -205,6 +208,10 @@ class ProgresModel(app: Application) : AndroidViewModel(app) {
     private val _objem = MutableStateFlow<List<ObjemRiadok>>(emptyList())
     val objem = _objem.asStateFlow()
 
+    /** Kedy bola ktorá partia naposledy zaťažená (epochDay). */
+    private val _poslednaZataz = MutableStateFlow<Map<Partia, Long>>(emptyMap())
+    val poslednaZataz = _poslednaZataz.asStateFlow()
+
     private val _grafy = MutableStateFlow<List<GrafRebrika>>(emptyList())
     val grafy = _grafy.asStateFlow()
 
@@ -284,6 +291,8 @@ class ProgresModel(app: Application) : AndroidViewModel(app) {
             val dnesDen = repo.dnes()
             val tyzdenObjem = repo.denik.objemPodlaPartii(repo.zaciatokTyzdna(dnesDen), dnesDen)
                 .mapNotNull { o -> Partia.z(o.partia)?.let { it to o.serie } }.toMap()
+            _poslednaZataz.value = repo.denik.poslednaZatazPartii()
+                .mapNotNull { z -> Partia.z(z.partia)?.let { it to z.den } }.toMap()
             val profil = repo.profil()
             val tyzdnov = if (profil.zaciatokEpochDen > 0) ((dnesDen - profil.zaciatokEpochDen) / 7).toInt() else 0
             _objem.value = Partia.entries
@@ -348,6 +357,7 @@ fun ProgresObrazovka(naTest: () -> Unit, model: ProgresModel = viewModel()) {
     val dni by model.dniTreningov.collectAsStateWithLifecycle()
     val zrucnosti by model.zrucnosti.collectAsStateWithLifecycle()
     val objem by model.objem.collectAsStateWithLifecycle()
+    val poslednaZataz by model.poslednaZataz.collectAsStateWithLifecycle()
     val grafy by model.grafy.collectAsStateWithLifecycle()
     val miery by model.miery.collectAsStateWithLifecycle()
     val rekordy by model.rekordy.collectAsStateWithLifecycle()
@@ -395,6 +405,26 @@ fun ProgresObrazovka(naTest: () -> Unit, model: ProgresModel = viewModel()) {
             item(key = "kalendar") {
                 KartaKalendara(dni, model.zaciatokKalendara(dnes), dnes, Modifier.animateItem())
             }
+        }
+
+        // ---------------- svaly: mapa a týždenný objem ----------------
+        if (maTreningy && poslednaZataz.isNotEmpty()) {
+            item(key = "nadpis-svaly") { NadpisSekcie("Svaly") }
+            item(key = "svaly") { KartaMapySvalov(objem, poslednaZataz, dnes, Modifier.animateItem()) }
+        }
+        if (objem.isNotEmpty()) {
+            item(key = "nadpis-objem") {
+                Column {
+                    NadpisSekcie("Tento týždeň")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Série na partiu oproti týždennému cieľu. Hviezdička = tvoja prioritná partia.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item(key = "objem") { KartaObjemu(objem, Modifier.animateItem()) }
         }
 
         // ---------------- ciele so zručnosťami ----------------
@@ -447,22 +477,6 @@ fun ProgresObrazovka(naTest: () -> Unit, model: ProgresModel = viewModel()) {
             items(grafy, key = { "graf-${it.rebrikId}" }) { g ->
                 KartaGrafu(g, Modifier.animateItem())
             }
-        }
-
-        // ---------------- týždenný objem ----------------
-        if (objem.isNotEmpty()) {
-            item(key = "nadpis-objem") {
-                Column {
-                    NadpisSekcie("Tento týždeň")
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Série na partiu oproti týždennému cieľu. Hviezdička = tvoja prioritná partia.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            item(key = "objem") { KartaObjemu(objem, Modifier.animateItem()) }
         }
 
         // ---------------- miery ----------------
@@ -1138,6 +1152,50 @@ private fun GrafSily(body: List<BodGrafu>, meranie: String, vybrany: Int?, naVyb
 }
 
 // ------------------------------------------------------------------ týždenný objem
+
+/**
+ * Mapa svalov v dvoch pohľadoch: koľko z týždenného cieľa už partia má, a ktoré svaly sú po záťaži
+ * ešte čerstvé. „Oddýchnuté" sú len dni od poslednej záťaže - únavu appka nemeria a netvári sa, že áno.
+ */
+@Composable
+private fun KartaMapySvalov(objem: List<ObjemRiadok>, poslednaZataz: Map<Partia, Long>, dnes: Long, modifier: Modifier = Modifier) {
+    var oddych by rememberSaveable { mutableStateOf(false) }
+    val haptika = rememberHaptika()
+    TonovanaKarta(modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !oddych, onClick = { haptika.tik(); oddych = false }, label = { Text("Tento týždeň") })
+            FilterChip(selected = oddych, onClick = { haptika.tik(); oddych = true }, label = { Text("Po záťaži") })
+        }
+        Spacer(Modifier.height(12.dp))
+        val intenzity = if (oddych) {
+            Zatazenie.cerstvost(poslednaZataz, dnes)
+        } else {
+            objem.filter { it.odcvicene > 0 }.associate { r ->
+                r.partia to if (r.ciel > 0) (0.2 + 0.8 * r.odcvicene / r.ciel).toFloat().coerceAtMost(1f) else 1f
+            }
+        }
+        MapaTela(
+            intenzity,
+            Modifier.height(260.dp).align(Alignment.CenterHorizontally),
+            farba = if (oddych) FarbyBlokov.pre(Blok.KRUH) else MaterialTheme.colorScheme.primary,
+            popis = if (oddych) "Zaťažené v posledných dňoch" else "Tento týždeň",
+        )
+        Spacer(Modifier.height(12.dp))
+        val necvicene = Partia.entries.filter { it !in poslednaZataz }
+        val najdlhsie = poslednaZataz.entries.filter { dnes - it.value >= 3 }.sortedBy { it.value }.take(3)
+        Text(
+            when {
+                !oddych -> "Čím sýtejšia farba, tým bližšie k týždennému cieľu. Sivé svaly tento týždeň ešte nič nemali."
+                najdlhsie.isEmpty() -> "Vyfarbené = zaťažené dnes alebo v posledných dvoch dňoch, najsýtejšie dnes." +
+                    if (necvicene.isEmpty()) "" else " Ešte nikdy: ${necvicene.take(3).joinToString(", ") { it.nazov.lowercase() }}."
+                else -> "Vyfarbené = zaťažené dnes alebo v posledných dvoch dňoch. Najdlhšie čakajú: " +
+                    najdlhsie.joinToString(", ") { "${it.key.nazov.lowercase()} (${dnes - it.value} ${sklonuj((dnes - it.value).toInt(), "deň", "dni", "dní")})" } + "."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
 @Composable
 private fun KartaObjemu(objem: List<ObjemRiadok>, modifier: Modifier = Modifier) {

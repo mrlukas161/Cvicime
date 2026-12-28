@@ -13,4 +13,10 @@
     <string name="kanal_trening_popis">Odpočítavanie sérií a pauz počas tréningu.</string>
     <string name="kanal_pripomienky">Pripomienky</string>
     <string name="kanal_pripomienky_popis">Pripomienka tréningu, retestu a bielkovín.</string>
+
+    <!-- Widget na ploche -->
+    <!-- pevna medzera na konci: bez nej launcher odreze makcen posledneho t -->
+    <string name="widget_cvicit">Cvičiť\u00A0</string>
+    <string name="widget_nazov">Týždeň</string>
+    <string name="widget_popis">Dni, keď si tento týždeň cvičil, a rýchly vstup do dnešného tréningu.</string>
 </resources>

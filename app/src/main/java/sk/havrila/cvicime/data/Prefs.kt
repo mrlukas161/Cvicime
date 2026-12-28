@@ -140,6 +140,20 @@ class Prefs(context: Context) {
         get() = p.getLong("posledna_seria_ms", 0)
         set(v) = p.edit().putLong("posledna_seria_ms", v).apply()
 
+    /** Raz za týždeň uložiť zálohu do Downloads/Cvicime. */
+    var autoZaloha: Boolean
+        get() = p.getBoolean("auto_zaloha", true)
+        set(v) = p.edit().putBoolean("auto_zaloha", v).apply()
+
+    /** Kedy (epochDay) sa naposledy uložila automatická záloha a po ktorom tréningu. */
+    var autoZalohaDen: Long
+        get() = p.getLong("auto_zaloha_den", 0)
+        set(v) = p.edit().putLong("auto_zaloha_den", v).apply()
+
+    var autoZalohaTrening: Long
+        get() = p.getLong("auto_zaloha_trening", 0)
+        set(v) = p.edit().putLong("auto_zaloha_trening", v).apply()
+
     /** Deň, kedy sa naposledy položila otázka na prekážku - aby sa nepýtala dvakrát. */
     var prekazkaDen: Long
         get() = p.getLong("prekazka_den", 0)

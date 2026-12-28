@@ -2,4 +2,10 @@
 <resources>
     <!-- Tmavy rezim: pozadie okna = background tmavej Compose temy (Uhol). -->
     <color name="pozadie_okna">#FF12100E</color>
+    <color name="widget_pozadie">#FF191614</color>
+    <color name="widget_text">#FFEFE9E3</color>
+    <color name="widget_text_tichy">#FFC9BFB5</color>
+    <color name="widget_akcent">#FFE0703C</color>
+    <color name="widget_na_akcente">#FF231007</color>
+    <color name="widget_den">#FF332E29</color>
 </resources>

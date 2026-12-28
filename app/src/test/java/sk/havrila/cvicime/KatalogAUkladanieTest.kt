@@ -712,4 +712,234 @@ class KatalogAUkladanieTest {
         n.ukonci()
         cakaj("koniec") { n.suhrn.value != null }
     }
+
+    // ---------------------------------------------------------------- iný cvik (0.13)
+
+    private fun spustenyTrening(minuty: Int = 30): sk.havrila.cvicime.ui.obrazovky.PrehravacModel {
+        val m = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        m.spusti(minuty, emptyList())
+        cakaj("štart") { m.stav.value == sk.havrila.cvicime.ui.obrazovky.StavPrehravaca.PAUZA }
+        pusti()
+        return m
+    }
+
+    private fun odcvic(m: sk.havrila.cvicime.ui.obrazovky.PrehravacModel) {
+        if (m.stav.value.name == "PAUZA") m.pauzaSkoncila()
+        m.hotovoCvicenie()
+        if (m.stav.value.name == "OTAZKA") m.odpovedRir(sk.havrila.cvicime.data.model.Rir.JEDNO_DVE, null)
+    }
+
+    private fun ponuka(m: sk.havrila.cvicime.ui.obrazovky.PrehravacModel): List<sk.havrila.cvicime.domain.Nahrada> {
+        m.ponukniVymenu(m.kroky.value[m.index.value])
+        cakaj("ponuka") { m.vymena.value?.moznosti != null }
+        return m.vymena.value!!.moznosti!!
+    }
+
+    @Test
+    fun `vymena cviku uprostred serii necha odcvicene a zmeni zvysok`() {
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
+        val m = spustenyTrening()
+        val id = repo.prefs.beziaciTreningId
+        while (m.kroky.value[m.index.value].blok != Blok.SILA) odcvic(m)
+        odcvic(m)
+        val i = m.index.value
+        val stary = m.kroky.value[i]
+        assertEquals("druhá séria toho istého cviku", 2, stary.cisloSerie)
+        val pred = m.kroky.value
+
+        val moznosti = ponuka(m)
+        assertTrue("pre silový cvik má byť čo ponúknuť", moznosti.isNotEmpty())
+        assertTrue(moznosti.none { n -> pred.any { it.polozka.cvik.id == n.polozka.cvik.id } })
+        val novy = moznosti.first().polozka.cvik
+        m.vymen(moznosti.first())
+
+        val po = m.kroky.value
+        assertEquals(pred.size, po.size)
+        po.forEachIndexed { j, k ->
+            val tyka = j >= i && pred[j].polozka.cvik.id == stary.polozka.cvik.id && pred[j].blok == Blok.SILA
+            assertEquals("krok $j", if (tyka) novy.id else pred[j].polozka.cvik.id, k.polozka.cvik.id)
+            assertEquals("rytmus kroku $j", pred[j].pauzaPoS, k.pauzaPoS)
+            assertEquals(pred[j].cisloSerie, k.cisloSerie)
+        }
+
+        // Výmena prežije zabitie appky a pôvodný cvik sa dá vrátiť.
+        pusti()
+        val druhy = sk.havrila.cvicime.ui.obrazovky.PrehravacModel(app)
+        druhy.obnovRozrobeny()
+        cakaj("obnova") { druhy.obnoveny.value }
+        assertEquals(po, druhy.kroky.value)
+        druhy.pokracuj()
+        val spat = ponuka(druhy).first()
+        assertEquals("pôvodný cvik sa ponúkne aj po zabití, hoci má sériu odcvičenú", stary.polozka.cvik.id, spat.polozka.cvik.id)
+        druhy.zrusVymenu()
+
+        odcvic(m)
+        m.ukonci()
+        cakaj("súhrn") { m.suhrn.value != null }
+        val serie = kotlinx.coroutines.runBlocking { repo.denik.serieTreningu(id) }.filter { it.blok == "sila" }
+        assertEquals(listOf(stary.polozka.cvik.id, novy.id), serie.map { it.cvikId })
+        assertTrue("mapa svalov v súhrne", m.suhrn.value!!.zatazenie.isNotEmpty())
+    }
+
+    @Test
+    fun `vymeneny cvik sa da vratit a rozbehnuta seria zacne odznova`() {
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
+        val m = spustenyTrening()
+        m.pauzaSkoncila()
+        val pred = m.kroky.value
+        m.pozastav()
+        val prva = ponuka(m)
+        m.vymen(prva.first())
+        assertEquals("na nový cvik sa treba postaviť", "PAUZA", m.stav.value.name)
+        assertFalse("tréning po výmene beží", m.pozastavene.value)
+        assertEquals(0, m.index.value)
+        val spat = ponuka(m).first()
+        assertEquals(sk.havrila.cvicime.domain.Nahrada.Druh.POVODNY, spat.druh)
+        m.vymen(spat)
+        assertEquals(pred, m.kroky.value)
+        m.ukonci()
+        cakaj("koniec") { m.suhrn.value != null }
+    }
+
+    /** Nález kontroly: ľahšie série sa merali cieľom ťažšieho cviku a rebrík poskočil o stupeň vyššie. */
+    @Test
+    fun `lahsia verzia uprostred cviku neposunie stupen`() = runTest {
+        val cviky = repo.cvikyRebrika("kliky")
+        repo.nastavUroven("kliky", 5)
+        val tazky = cviky.first { it.uroven == 5 }
+        val lahky = cviky.first { it.uroven == 4 }
+        val t = repo.zacniTrening(20, rodinny = false)
+        repo.zapisSeriu(t, "sila", 1, tazky, tazky.cielMin, tazky.cielMin, rir = 0)
+        repo.zapisSeriu(t, "sila", 2, lahky, lahky.cielMin, lahky.cielMax, rir = 3)
+        repo.zapisSeriu(t, "sila", 3, lahky, lahky.cielMin, lahky.cielMax, rir = 3)
+        assertTrue(repo.ukonciTrening(t, null).isEmpty())
+        assertEquals(5, repo.urovenVRebriku("kliky"))
+
+        // Jedna výborná séria pred výmenou pre bolesť tiež nie je dôvod na ťažší cvik.
+        val d = repo.zacniTrening(20, rodinny = false)
+        repo.zapisSeriu(d, "sila", 1, tazky, tazky.cielMin, tazky.cielMax, rir = 3)
+        assertTrue(repo.ukonciTrening(d, null, nehodnotit = setOf(0L to tazky.id)).isEmpty())
+        repo.nastavUroven("kliky", 1)
+    }
+
+    @Test
+    fun `po vymene sa ulozi len novy cvik a stary sa nehodnoti`() {
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu(styl = StylTreningu.KRUH)
+        val m = spustenyTrening()
+        while (m.kroky.value[m.index.value].let { it.blok != Blok.KRUH || it.cisloSerie < 2 }) odcvic(m)
+        val stary = m.kroky.value[m.index.value].polozka.cvik.id
+        val stanovist = m.kroky.value.filter { it.blok == Blok.KRUH }.map { it.miesto }.distinct().size
+        m.vymen(ponuka(m).first())
+        val novy = m.kroky.value[m.index.value].polozka.cvik.id
+        assertTrue((0L to stary) in sk.havrila.cvicime.ui.obrazovky.nedocvicene(m.kroky.value, 0L))
+        m.ulozAkoVlastny("kruh po výmene")
+        cakaj("uloženie") { m.sprava.value != null }
+        val ulozeny = kotlinx.coroutines.runBlocking { repo.vlastneTreningyTok().first() }.first { it.nazov == "kruh po výmene" }
+        val ids = repo.polozkyVlastneho(ulozeny).map { it.cvikId }
+        assertTrue(novy in ids)
+        assertFalse(stary in ids)
+        assertTrue("$ids", ids.size >= stanovist)
+        kotlinx.coroutines.runBlocking { repo.zmazVlastnyTrening(ulozeny.id) }
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
+        m.ukonci()
+        cakaj("koniec") { m.suhrn.value != null }
+    }
+
+    @Test
+    fun `odcviceny cvik sa uz vymenit neda`() {
+        val m = spustenyTrening()
+        val prvy = m.kroky.value.first()
+        repeat(prvy.zoSerii) { odcvic(m) }
+        assertFalse(m.daSaVymenit(prvy))
+        m.ponukniVymenu(prvy)
+        assertEquals(null, m.vymena.value)
+        m.ukonci()
+        cakaj("koniec") { m.suhrn.value != null }
+    }
+
+    /** Každý cvik, ktorý môže plán obsahovať, má náhradu - a tá rešpektuje náradie aj obmedzenia. */
+    @Test
+    fun `nahrady respektuju naradie a obmedzenia`() = runTest {
+        val naradiePred = repo.profil().naradie
+        repo.ulozProfil(repo.profil().copy(naradie = "podlozka,stolicka,stena"))
+        repo.ulozMojeObmedzenia(setOf(sk.havrila.cvicime.data.model.Obmedzenie.RAMENO))
+        val dovolene = setOf("", "ziadne", "podlozka", "stolicka", "stena")
+        for (styl in StylTreningu.entries) {
+            repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu(styl = styl)
+            val plan = repo.zostavPlan(30)
+            val pouzite = plan.vsetkyPolozky.map { it.second.cvik.id }.toSet()
+            for ((blok, p) in plan.vsetkyPolozky) {
+                val nahrady = repo.nahrady(0, blok, p, pouzite)
+                if (blok == Blok.SILA || blok == Blok.KRUH) assertTrue("$styl ${p.cvik.id} nemá náhradu", nahrady.isNotEmpty())
+                for (n in nahrady) {
+                    val c = n.polozka.cvik
+                    assertTrue("${c.id} chce ${c.naradie}", c.naradie.split(",").all { it.trim() in dovolene })
+                    assertTrue("${c.id} zaťažuje rameno", c.znacky.split(",").none { it in setOf("vis", "nad_hlavu", "rameno_zataz") })
+                    assertFalse(c.jeDetsky)
+                    if (blok == Blok.KRUH) assertNotNull("kruh ide na čas", n.polozka.naCasS)
+                    if (p.naCasS == null && !p.bezOtazky) assertEquals("${c.id} má ostať na počet", null, n.polozka.naCasS)
+                }
+            }
+        }
+        repo.ulozProfil(repo.profil().copy(naradie = naradiePred))
+        repo.ulozMojeObmedzenia(emptySet())
+        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
+    }
+
+    // ---------------------------------------------------------------- pripomienka, záloha, widget (0.13)
+
+    @Test
+    fun `pripomienka mlci v den ked sa uz cvicilo`() {
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val tien = org.robolectric.Shadows.shadowOf(nm)
+        fun pripomen(): Int {
+            nm.cancelAll()
+            app.sendBroadcast(android.content.Intent(app, sk.havrila.cvicime.pripomienky.PripomienkaReceiver::class.java))
+            repeat(100) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(10); if (tien.size() > 0) return tien.size() }
+            return tien.size()
+        }
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        kotlinx.coroutines.runBlocking { repo.denik.posledneTreningy(100).forEach { repo.denik.zmazTrening(it.id) } }
+        assertEquals("bez tréningu príde", 1, pripomen())
+        kotlinx.coroutines.runBlocking {
+            val t = repo.zacniTrening(20, rodinny = false)
+            repo.zapisSeriu(t, "sila", 1, repo.cvikyRebrika("kliky").first(), 10, 9, rir = 1, ucastnikId = 7)
+            repo.ukonciTrening(t, null)
+        }
+        assertEquals("cvičil len druhý dospelý", 1, pripomen())
+        kotlinx.coroutines.runBlocking {
+            val t = repo.zacniTrening(20, rodinny = false)
+            repo.zapisSeriu(t, "sila", 1, repo.cvikyRebrika("kliky").first(), 10, 9, rir = 1)
+            repo.ukonciTrening(t, null)
+        }
+        assertEquals("po tréningu mlčí", 0, pripomen())
+    }
+
+    @Test
+    fun `automaticka zaloha raz za tyzden a len ked pribudol trening`() {
+        val z = sk.havrila.cvicime.data.SuboryZaloh
+        assertTrue("prvá", z.jeCas(true, dnes = 20000, poslednaDen = 0, poslednyTrening = 5, zalohovanyTrening = 0))
+        assertFalse("vypnutá", z.jeCas(false, 20000, 0, 5, 0))
+        assertFalse("ešte neubehol týždeň", z.jeCas(true, 20000, 19994, 6, 5))
+        assertTrue(z.jeCas(true, 20000, 19993, 6, 5))
+        assertFalse("nič nové", z.jeCas(true, 20000, 19900, 5, 5))
+        assertFalse("prázdny denník", z.jeCas(true, 20000, 0, 0, 0))
+    }
+
+    @Test
+    fun `widget ukaze odcvicene dni`() {
+        fun texty(v: android.view.View): List<String> = when (v) {
+            is android.view.ViewGroup -> (0 until v.childCount).flatMap { texty(v.getChildAt(it)) }
+            is android.widget.TextView -> listOf(v.text.toString())
+            else -> emptyList()
+        }
+        fun vykresli(dnes: Long, dni: List<Long>) = texty(
+            sk.havrila.cvicime.widget.TyzdenWidget.vykresli(app, dnes, 20000, dni).apply(app, android.widget.FrameLayout(app))
+        )
+        val t = vykresli(20003, listOf(20001, 20003, 20003))
+        assertTrue("$t", "3 tréningy tento týždeň" in t)
+        assertTrue("$t", "Dnes máš odcvičené" in t)
+        assertEquals(sk.havrila.cvicime.ui.komponenty.SKRATKY_DNI, t.takeLast(7))
+        assertTrue("Dnes ešte nie" in vykresli(20004, listOf(20001)))
+    }
 }

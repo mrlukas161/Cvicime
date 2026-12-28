@@ -252,6 +252,14 @@ interface DenikDao {
 
     // ---------- štatistiky (0.6) - len čítanie, schéma sa nemení ----------
 
+    /** Koľko sérií cvičiaci naozaj odcvičil od daného dňa (vynechané sa nerátajú) - pripomienka. */
+    @Query("SELECT COUNT(*) FROM seria WHERE epoch_den >= :odDna AND ucastnik_id = :ucastnikId AND preskocena = 0 AND skutocna_hodnota IS NOT NULL")
+    suspend fun pocetOdcvicenychSerii(odDna: Long, ucastnikId: Long = 0): Int
+
+    /** Deň každého dokončeného tréningu od daného dňa (dva tréningy za deň = dvakrát) - widget. */
+    @Query("SELECT epoch_den FROM trening WHERE dokonceny = 1 AND epoch_den >= :odDna ORDER BY epoch_den")
+    suspend fun dniTreningovOd(odDna: Long): List<Long>
+
     /** Dni s dokončeným tréningom - týždenný pás na Domove, kalendár na Pokroku. */
     @Query("SELECT DISTINCT epoch_den FROM trening WHERE dokonceny = 1 AND epoch_den >= :odDna ORDER BY epoch_den")
     fun dniTreningovTok(odDna: Long): Flow<List<Long>>

@@ -47,6 +47,8 @@ data class RozrobenyTrening(
     val detiSpravili: List<String> = emptyList(),
     val zvieraDnes: Boolean = false,
     val popisane: Set<String> = emptySet(),
+    /** cviky vymenené počas tréningu: miesto v pláne -> čo tam bolo pôvodne */
+    val povodne: Map<Pair<Blok, Int>, PlanPolozka> = emptyMap(),
 )
 
 /**
@@ -146,6 +148,9 @@ object RozrobenyUlozisko {
         }
         put("deti", JSONArray(r.deti)); put("labky", r.labky); put("deti_spravili", JSONArray(r.detiSpravili))
         put("zviera_dnes", r.zvieraDnes); put("popisane", JSONArray(r.popisane.toList()))
+        put("povodne", JSONArray().apply {
+            r.povodne.forEach { (kde, p) -> put(JSONObject().put("blok", kde.first.kluc).put("miesto", kde.second).put("polozka", polozka(p))) }
+        })
     }
 
     private fun krok(k: KrokTreningu) = JSONObject().apply {
@@ -239,6 +244,10 @@ object RozrobenyUlozisko {
             detiSpravili = j.getJSONArray("deti_spravili").texty(),
             zvieraDnes = j.getBoolean("zviera_dnes"),
             popisane = j.getJSONArray("popisane").texty().toSet(),
+            // Súbor z 0.12.1 to ešte nemá.
+            povodne = j.optJSONArray("povodne")?.objekty()?.associate {
+                (Blok.z(it.getString("blok")) to it.getInt("miesto")) to polozka(it.getJSONObject("polozka"))
+            }.orEmpty(),
         )
     }
 

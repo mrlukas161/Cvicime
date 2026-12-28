@@ -252,29 +252,12 @@ class NastaveniaModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Vráti názov súboru; keď sa zapísať nepodarí, vyhodí výnimku (nikdy netvrdí úspech bez súboru). */
-    private suspend fun ulozDoDownloads(kontext: android.content.Context, predpona: String): String {
-        val json = repo.exportujJson()
-        val cas = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))
-        val nazov = "$predpona-$cas.json"
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
-            // Android 8 a 9 spoločný priečinok bez povolenia nedá - súbor ide do priečinka appky.
-            val priecinok = kontext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: error("úložisko nie je dostupné")
-            withContext(Dispatchers.IO) { java.io.File(priecinok, nazov).writeText(json) }
-            return "$nazov (priečinok appky)"
-        }
-        withContext(Dispatchers.IO) {
-                val hodnoty = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, nazov)
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
-                }
-                val uri = kontext.contentResolver.insert(
-                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, hodnoty,
-                ) ?: error("súbor sa nepodarilo vytvoriť")
-                val von = kontext.contentResolver.openOutputStream(uri) ?: error("do súboru sa nedá zapisovať")
-                von.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-        }
-        return nazov
+    private suspend fun ulozDoDownloads(kontext: android.content.Context, predpona: String): String =
+        sk.havrila.cvicime.data.SuboryZaloh.uloz(kontext, repo, predpona)
+
+    fun nastavAutoZalohu(kontext: android.content.Context, zapnuta: Boolean) {
+        repo.prefs.autoZaloha = zapnuta
+        if (zapnuta) viewModelScope.launch { sk.havrila.cvicime.data.SuboryZaloh.autoAkTreba(kontext.applicationContext, repo) }
     }
 
     /** Záloha vybraná na obnovu - čaká na potvrdenie. */
@@ -621,7 +604,7 @@ fun NastaveniaObrazovka(
         }
 
         // ------------------------------------------------------------ pripomienky
-        SekciaNastaveni("Pripomienky", pata = "Kotva funguje lepšie než hodina.") {
+        SekciaNastaveni("Pripomienky", pata = "Kotva funguje lepšie než hodina. V deň, keď si už cvičil, sa pripomienka neukáže.") {
             val ulozenaKotva = profil?.kotvaText.orEmpty()
             val ulozeneMinuty = profil?.kotvaMinuty ?: -1
             val otocenie by animateFloatAsState(if (upravujemKotvu) 180f else 0f, label = "kotvaSipka")
@@ -740,6 +723,24 @@ fun NastaveniaObrazovka(
                 },
             )
             Oddelovac()
+            if (sk.havrila.cvicime.data.SuboryZaloh.autoSaDa) {
+                var auto by remember { mutableStateOf(model.prefs.autoZaloha) }
+                val naposledy = model.prefs.autoZalohaDen
+                RiadokNastavenia(
+                    ikona = Icons.Outlined.Schedule,
+                    farba = farbaData,
+                    titul = "Záloha raz týždenne",
+                    popis = "Sama, do Downloads/Cvicime, ostávajú posledné štyri. Stratu telefónu prežije, len ak sa " +
+                        "Downloads kopíruje aj inam." +
+                        if (naposledy > 0) java.time.LocalDate.ofEpochDay(naposledy).let { " Naposledy ${it.dayOfMonth}. ${it.monthValue}." } else "",
+                    onClick = {
+                        auto = !auto
+                        model.nastavAutoZalohu(kontext, auto)
+                    },
+                    vpravo = { Switch(checked = auto, onCheckedChange = null) },
+                )
+                Oddelovac()
+            }
             RiadokNastavenia(
                 ikona = Icons.Outlined.Restore,
                 farba = farbaData,

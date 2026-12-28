@@ -99,6 +99,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import sk.havrila.cvicime.aktualizacia.AppUpdater
+import sk.havrila.cvicime.data.Repozitar
+import sk.havrila.cvicime.data.SuboryZaloh
 import sk.havrila.cvicime.ui.komponenty.PasPlnenia
 import sk.havrila.cvicime.ui.komponenty.rememberHaptika
 import sk.havrila.cvicime.ui.obrazovky.ClanokObrazovka
@@ -116,6 +118,7 @@ import sk.havrila.cvicime.ui.obrazovky.VlastnyTreningObrazovka
 import sk.havrila.cvicime.ui.obrazovky.ZbierkaObrazovka
 import sk.havrila.cvicime.ui.theme.CvicimeTheme
 import sk.havrila.cvicime.ui.theme.Grotesk
+import sk.havrila.cvicime.widget.TyzdenWidget
 
 class MainActivity : ComponentActivity() {
 
@@ -146,6 +149,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as? CvicimeApp)?.naPozadi {
+            SuboryZaloh.autoAkTreba(applicationContext, Repozitar.ziskaj(applicationContext))
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Odchod na plochu: widget nech ukazuje, čo sa v appke medzitým zmenilo.
+        (application as? CvicimeApp)?.naPozadi { TyzdenWidget.obnov(applicationContext) }
     }
 
     private fun pytajNotifikacieAkTreba() {

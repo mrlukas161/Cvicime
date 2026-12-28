@@ -28,6 +28,11 @@ class CvicimeApp : Application() {
         }
     }
 
+    /** Krátka práca, ktorú nesmie zrušiť zatvorenie obrazovky (záloha, widget). Chyba appku nezhodí. */
+    fun naPozadi(praca: suspend () -> Unit) {
+        scope.launch { runCatching { praca() }.onFailure { android.util.Log.w("CvicimeApp", "Na pozadí: ${it.message}") } }
+    }
+
     /**
      * Oba kanály sú zámerne tiché a s nízkou dôležitosťou.
      * Dôvod je praktický: appka sa používa doma, kde spia deti - pípajúca notifikácia

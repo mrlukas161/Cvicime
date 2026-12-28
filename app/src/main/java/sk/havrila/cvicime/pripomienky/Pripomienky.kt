@@ -15,6 +15,7 @@ import sk.havrila.cvicime.CvicimeApp
 import sk.havrila.cvicime.MainActivity
 import sk.havrila.cvicime.R
 import sk.havrila.cvicime.data.Repozitar
+import sk.havrila.cvicime.trening.RozrobenyUlozisko
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -96,12 +97,15 @@ class PripomienkaReceiver : BroadcastReceiver() {
         // Kotva používateľa je v profile (databáza) - čítanie je asynchrónne, preto goAsync.
         val cakaj = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            val kotva = try {
-                Repozitar.ziskaj(context.applicationContext).profil().kotvaText.trim()
-            } catch (_: Exception) {
-                ""
-            }
             try {
+                val repo = Repozitar.ziskaj(context.applicationContext)
+                // Kto dnes už cvičil alebo práve cvičí, pripomienku nepotrebuje (tréning iba druhého dospelého
+                // alebo detí sa neráta). Keď sa to zistiť nedá, radšej príde.
+                val netreba = runCatching {
+                    repo.denik.pocetOdcvicenychSerii(repo.dnes()) > 0 || RozrobenyUlozisko.daSaPokracovat(repo)
+                }.getOrDefault(false)
+                if (netreba) return@launch
+                val kotva = runCatching { repo.profil().kotvaText.trim() }.getOrDefault("")
                 val vyzva = "Ak nie je čas, dá sa aj desaťminútová verzia. Otvor a vyber si."
                 Pripomienky.zobraz(
                     context,
