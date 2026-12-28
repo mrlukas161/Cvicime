@@ -864,13 +864,16 @@ class KatalogAUkladanieTest {
         repo.ulozProfil(repo.profil().copy(naradie = "podlozka,stolicka,stena"))
         repo.ulozMojeObmedzenia(setOf(sk.havrila.cvicime.data.model.Obmedzenie.RAMENO))
         val dovolene = setOf("", "ziadne", "podlozka", "stolicka", "stena")
-        for (styl in StylTreningu.entries) {
+        // Výber cvikov závisí od dňa, preto sa overuje celý mesiac, nie len deň, keď test práve beží.
+        val prvyDen = java.time.LocalDate.of(2026, 12, 25)
+        try { for (den in 0L..29L) for (styl in StylTreningu.entries) {
+            repo.hodiny = { prvyDen.plusDays(den) }
             repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu(styl = styl)
             val plan = repo.zostavPlan(30)
             val pouzite = plan.vsetkyPolozky.map { it.second.cvik.id }.toSet()
             for ((blok, p) in plan.vsetkyPolozky) {
                 val nahrady = repo.nahrady(0, blok, p, pouzite)
-                if (blok == Blok.SILA || blok == Blok.KRUH) assertTrue("$styl ${p.cvik.id} nemá náhradu", nahrady.isNotEmpty())
+                if (blok == Blok.SILA || blok == Blok.KRUH) assertTrue("${prvyDen.plusDays(den)} $styl ${p.cvik.id} nemá náhradu", nahrady.isNotEmpty())
                 for (n in nahrady) {
                     val c = n.polozka.cvik
                     assertTrue("${c.id} chce ${c.naradie}", c.naradie.split(",").all { it.trim() in dovolene })
@@ -880,10 +883,12 @@ class KatalogAUkladanieTest {
                     if (p.naCasS == null && !p.bezOtazky) assertEquals("${c.id} má ostať na počet", null, n.polozka.naCasS)
                 }
             }
+        } } finally {
+            repo.hodiny = { java.time.LocalDate.now() }
+            repo.ulozProfil(repo.profil().copy(naradie = naradiePred))
+            repo.ulozMojeObmedzenia(emptySet())
+            repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
         }
-        repo.ulozProfil(repo.profil().copy(naradie = naradiePred))
-        repo.ulozMojeObmedzenia(emptySet())
-        repo.prefs.nastavenieTreningu = sk.havrila.cvicime.domain.NastavenieTreningu()
     }
 
     // ---------------------------------------------------------------- pripomienka, záloha, widget (0.13)

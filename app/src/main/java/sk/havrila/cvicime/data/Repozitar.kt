@@ -868,7 +868,10 @@ class Repozitar(context: Context) {
 
     // ---------------------------------------------------------------- pomocné
 
-    fun dnes(): Long = LocalDate.now().toEpochDay()
+    /** Dnešok; testy ho posúvajú, lebo výber cvikov závisí od dňa. */
+    internal var hodiny: () -> LocalDate = { LocalDate.now() }
+
+    fun dnes(): Long = hodiny().toEpochDay()
 
     fun zaciatokTyzdna(den: Long): Long {
         val d = LocalDate.ofEpochDay(den)

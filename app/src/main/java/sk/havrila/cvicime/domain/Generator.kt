@@ -424,8 +424,10 @@ object Generator {
         val skupina = Skupina.z(rebrik.skupina)
         val zasobnik = skupina == Skupina.ROZOHRIATIE || skupina == Skupina.MOBILITA
         val vUnave = blok == Blok.KRUH || blok == Blok.KONDICIA
+        val volneZoZasobnika = if (zasobnik) zasobnikCvikov(v, skupina).filter { (_, c) -> c.id != p.cvik.id && c.id !in pouzite } else emptyList()
         val vhodne = when {
-            zasobnik -> zasobnikCvikov(v, skupina)
+            // Kardio v kruhu je z rozcvičky; keď sú už všetky jej cviky v tréningu, ponúkne sa iné stanovište.
+            zasobnik && (blok != Blok.KRUH || volneZoZasobnika.isNotEmpty()) -> volneZoZasobnika
             rebrik.jeZrucnost -> v.cieleZrucnosti.filter { it != rebrik.id }
                 .mapNotNull { id -> v.rebriky.firstOrNull { it.id == id } }
                 .mapNotNull { r -> aktualnyCvik(v, r)?.let { r to it } }
